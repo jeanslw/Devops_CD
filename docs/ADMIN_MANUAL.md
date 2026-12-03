@@ -21,6 +21,7 @@
 
 | Devops-Glue API | Devops-Glue CD |
 |:---:|:---:|
+| v2.11.7 | v1.6.4 |
 | v2.11.0 | v1.6.3 |
 | v2.10.0 | v1.6.0 |
 | v2.9.0 | ≥v1.6.0 |
@@ -53,7 +54,7 @@
 
 | Component | Description |
 |-----------|-------------|
-| Docker / docker-compose | Single-host & Compose deployment targets |
+| Docker / Podman + Compose provider | Single-host & Compose deployment targets (`docker-compose`, `docker compose`, `podman compose` or `podman-compose`) |
 | Kubernetes 1.19 ~ 1.31 | K8s cluster (see K8s version policy) |
 | metrics-server | Prerequisite for resource monitoring |
 | Argo CD v2.9+ / Flux CD | GitOps CD (optional) |
@@ -119,10 +120,11 @@ OIDC_ISSUER=http://glue.example.com        # public Glue URL; must equal the dis
 CD_OIDC_SECRET=                            # must match Glue oauth_clients['cd']['secret']
 CD_OIDC_REDIRECT_URI=http://cd.example.com/api/auth/oidc/callback   # exact match with the value registered in Glue
 
-# ── Listen address / timezone (docker-compose injects 0.0.0.0:8081 and TZ) ──
+# ── Listen address / timezone ──
+# The container listens on 8081 by default; set PORT in root .env to change it
 # HOST=0.0.0.0
 # PORT=8081
-# TZ=Asia/Shanghai
+# TZ=Asia/Shanghai   # passed through from root .env only when set there; compose does not inject TZ
 ```
 
 ### 2.2 Application parameters: `config/app.env` (shipped in the image, usually no change)
@@ -136,7 +138,6 @@ DB_POOL_MIN=2
 SSH_TIMEOUT=30
 SSH_KEEPALIVE=30
 SSH_AUTO_TRUST=false        # deprecated, kept for old configs only
-CONTAINER_RESTART_POLICY=always
 FLUX_NAMESPACE=flux-system
 K8S_HELM_TIMEOUT=300
 K8S_ROLLOUT_TIMEOUT=120
@@ -184,9 +185,34 @@ Copy `.env.example` to `.env` and fill it in per the table below (startup steps:
 | OIDC SSO | `OIDC_ISSUER / CD_OIDC_SECRET / CD_OIDC_REDIRECT_URI` | required (missing one → ERROR at startup, login page lists what is missing) |
 | Glue API | `CI_API_URL / CI_API_TOKEN` | required (needed for login) |
 | Registry credentials | `REGISTRY_USER / REGISTRY_PASSWORD` | required (the registry address and type come from the Glue contract endpoint, not from local config) |
-| Plain-HTTP registry | `REGISTRY_INSECURE_AUTO` | optional (default `false`: only check that the target dockerd allows the contract's `http://` registry via `insecure-registries`, then abort with copy-pasteable fix commands and no Docker Hub fallback; `true`: CD merges the target `/etc/docker/daemon.json` and reloads (falls back to restart) docker) |
+| Plain-HTTP registry | `REGISTRY_INSECURE_AUTO` | optional (default `false`: only check that the target engine allows the contract's `http://` registry — Docker `insecure-registries` or Podman `registries.conf` — then abort with copy-pasteable fix commands and no Docker Hub fallback; `true`: CD appends the entry to the target's `/etc/docker/daemon.json` (Docker) or `~/.config/containers/registries.conf` (Podman) after a backup, then reloads/restarts docker when needed) |
 | Encryption key | `SECRET_KEY` | may stay empty: auto-generated into `.cd_secret_key` on first run (do not commit or delete) |
-| Optional | `TZ / HOST / PORT / DINGTALK_SECRET / CD_API_TOKEN` (required once deploy-logs pulling is enabled) | as needed |
+| Optional | `TZ / HOST / PORT / DINGTALK_SECRET / CD_API_TOKEN` (required once deploy-logs pulling is enabled) | as needed; `PORT` changes the listening port and defaults to 8081, and `TZ` is only passed through when set in root `.env` |
+
+### 2.5 Container Engines (Docker / Podman)
+
+Server types are `ssh`, `docker`, `podman` and `k8s`. New servers have **no default type**: select one explicitly or use **Detect Container Type** on the server form. Detection probes the host over SSH; a single available engine is filled in automatically, while a host with both Docker and Podman leaves the choice to the user. Both Docker and Podman servers are listed on the Compose deployment page (`deploy_type=compose`).
+
+| Engine | CLI | Compose provider used on the target |
+|--------|-----|-------------------------------------|
+| docker | `docker` | `docker-compose` (v1) if installed, otherwise `docker compose` (v2) |
+| podman | `podman` | `podman compose` wrapper if available, otherwise `podman-compose` |
+
+**Plain-HTTP private registries**: when the Glue contract delivers a `http://` registry URL, check the target engine's configuration before deploying.
+
+- Docker: add the registry to `insecure-registries` in `/etc/docker/daemon.json` (or `daemon.json.d/*.json`), then reload or restart docker.
+- Podman: add an entry to `/etc/containers/registries.conf` (system-wide) or `~/.config/containers/registries.conf` (the SSH user, also used by rootless):
+  ```toml
+  [[registry]]
+  prefix = "reg.example.com:5000"
+  location = "reg.example.com:5000"
+  insecure = true
+  ```
+  CD reads these files and, with `REGISTRY_INSECURE_AUTO=true`, backs up and appends the block to the user-level file; no daemon restart is needed. Podman login and manifest inspection also pass `--tls-verify=false` for such registries.
+
+**Credentials / authfile**: Podman login writes to `$HOME/.config/containers/auth.json` via `--authfile`, and Compose pulls run with `REGISTRY_AUTH_FILE` pointing at the same file, so the SSH user must be able to write there. Docker uses the daemon's existing credential store.
+
+**Rootless Podman**: CD runs every command as the configured SSH user, so that user's `registries.conf` and `auth.json` apply; it must be able to run `podman info`, `podman compose` (or `podman-compose`), and write to its own `~/.config/containers` directory. Rootless containers cannot bind privileged host ports by default — use an unprivileged published port or adjust `net.ipv4.ip_unprivileged_port_start` on the host.
 
 ## 3. Database
 
@@ -278,13 +304,13 @@ docker compose up -d
 # Open http://localhost:8081
 ```
 
-> **SQLite note**: When deploying in containers, mount the database directory as a shared volume so both CD and PHP API can access the same `.db` file.
+> **SQLite note**: The shipped `docker-compose.yml` mounts a writable `cd_data:/data` volume; set `DB_PATH=/data/data.db` and uncomment the SQLite `environment` block. When sharing one `.db` file with the PHP API, replace the named volume with a bind mount to the same host directory (e.g. `config/data:/data:rw`) so both containers access the same file; the container root filesystem is read-only.
 
 #### Deploying with Devops-Glue
 
 CD Service's `cd_*` tables may share Devops-Glue's database (`devops_glue`) or live in a dedicated CD database (e.g. `devops_cd`). Three deployment strategies depending on host layout:
 
-**Option A: Same-host Combined Deploy (Recommended)**
+**Option A: Same-host Combined Deploy**
 
 Add the cd-service block into Devops-Glue's `docker-compose.yml`. Docker DNS works automatically within the same compose file:
 
@@ -300,9 +326,9 @@ Add the cd-service block into Devops-Glue's `docker-compose.yml`. Docker DNS wor
     environment:
       PYTHONUNBUFFERED: "1"
       HOST: 0.0.0.0
-      PORT: 8081
+      PORT: ${PORT:-8081}
     ports:
-      - "8081:8081"
+      - "${PORT:-8081}:${PORT:-8081}"
     restart: unless-stopped
     depends_on:
       mysql:
@@ -385,7 +411,7 @@ npm run build    # Output to ../static/
 
 ## 5. Kubernetes Version Compatibility
 
-This project interacts with K8s clusters via **SSH + kubectl CLI** (no Kubernetes Python API client), providing broad version compatibility.
+This project interacts with K8s clusters via **SSH + kubectl CLI** (no Kubernetes Python API client). Compatibility depends on the installed kubectl version and the APIs supported by the target cluster.
 
 | Feature | Min Version | Notes |
 |------|:---:|------|
@@ -396,11 +422,7 @@ This project interacts with K8s clusters via **SSH + kubectl CLI** (no Kubernete
 | Argo CD deployment | 2.9+ | REST API, decoupled from K8s version |
 | Flux CD deployment | 0.x / 2.x | kubectl patch, decoupled from K8s version |
 
-| Version Range | Status | Notes |
-|------|:--:|------|
-| 1.8 ~ 1.18 |  Theoretical | Not tested; early JSONPath fields may differ |
-| 1.19 ~ 1.31 | ✅ Recommended | All features verified |
-| 1.32+ | 🔮 Expected compatible | Core commands unchanged |
+No per-minor K8s acceptance matrix is included here. Before deployment, verify the commands used by the selected mode against the target cluster; early JSONPath fields and cluster APIs may differ.
 
 > K8s 1.24+ removed dockershim. Clusters using containerd/CRI-O: `docker stats` unavailable (does NOT affect `kubectl top pods`).
 
@@ -459,11 +481,11 @@ Devops-Glue CD supports four K8s deployment modes, each with different working p
 
 **What CD does**:
 1. SSH connection to K8s node
-2. Auto-discovers Flux resources (first tries exact project name match, then scans all HelmRelease/Kustomization in `flux-system` namespace by image name)
+2. Looks up the HelmRelease/Kustomization by the explicit resource name and kind from the deployment form; it does not scan the namespace for an image-name match
 3. Uses `kubectl patch` to update image tag:
    - **HelmRelease**: patches `spec.values.image.tag`
    - **Kustomization**: patches `spec.images[].newTag`
-4. Uses `kubectl annotate` to add `reconcile.fluxcd.io/requestedAt` annotation, forcing Flux to reconcile immediately
+4. Uses `kubectl annotate` to set `reconcile.fluxcd.io/requestedAt`, requesting Flux reconciliation
 5. Polls for Flux reaction (max 90s):
    - Detects new Pod appearing or old Pod terminating
    - Checks if Flux resource's Ready condition shows errors
@@ -490,7 +512,7 @@ Devops-Glue CD supports four K8s deployment modes, each with different working p
 | Deployment Executor | CD directly executes kubectl | Argo CD executes | Flux CD executes |
 | Image Update | Render YAML → apply | API patch Application params | kubectl patch HelmRelease/Kustomization |
 | Trigger Method | Direct apply | API call sync | annotate triggers reconcile |
-| Deployment Time | Fastest (~30s) | Medium (~60s, includes sync wait) | Longer (~90s, includes Flux reconcile) |
+| Completion Check | `kubectl rollout status` | Argo CD Health/Sync polling | Flux Ready checks and rollout status |
 | Network Required | SSH access to K8s node | HTTPS access to Argo CD | SSH access to K8s node |
 | Additional Components | None | Argo CD + Token | Flux CD + kubectl |
 | Suitable Teams | Traditional kubectl ops | Argo CD GitOps | Flux CD GitOps |

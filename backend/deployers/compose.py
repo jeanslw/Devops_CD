@@ -1,4 +1,4 @@
-"""docker-compose 部署器 - IMAGE/TAG 双变量,支持 --env-file"""
+"""容器 Compose 部署器 - IMAGE/TAG 双变量,支持 --env-file"""
 
 import logging
 import shlex
@@ -12,6 +12,7 @@ from .base import (
     DeployResult,
     DeployTarget,
     _exec_on,
+    detect_container_engine,
     retry_idempotent,
     split_image_ref,
     ssh_exec_stream,
@@ -24,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 class ComposeDeployer(Deployer):
-    """docker-compose 部署:.env 写入 IMAGE + TAG,与 K8s 变量对齐"""
+    """Compose 部署:.env 写入 IMAGE + TAG,与 K8s 变量对齐"""
 
     def name(self) -> str:
         return "compose"
@@ -65,7 +66,7 @@ class ComposeDeployer(Deployer):
                 self._log(callback, S("deploy_log.deploy_error", error=str(e)))
                 return DeployResult(image=image, status="failed", output=str(e))
 
-        # ── remote 模式:标准 docker-compose 流程 ──
+        # ── remote 模式:标准 Compose 流程 ──
         if not target.path:
             return DeployResult(image=image, status="failed", output="Missing compose path")
 
@@ -76,6 +77,11 @@ class ComposeDeployer(Deployer):
             project_short = project.split("/")[-1]
             path_q = shlex.quote(target.path)
             with ssh_session(target, settings.ssh_timeout) as ssh:
+                engine = detect_container_engine(ssh, target.engine)
+                cli = engine.cli
+                compose = engine.compose
+                auth_flag = "--authfile $HOME/.config/containers/auth.json " if cli == "podman" else ""
+                auth_env = "REGISTRY_AUTH_FILE=$HOME/.config/containers/auth.json " if cli == "podman" else ""
                 self._log(callback, S("deploy_log.verifying_path"))
                 path_check = self._ssh_run(ssh, f"test -d {path_q} && echo 'OK' || echo 'NOT_FOUND'", image)
                 if path_check.output.strip() != "OK":
@@ -130,11 +136,13 @@ class ComposeDeployer(Deployer):
 
                 is_private = bool(registry) and image_name.startswith(registry + "/")
                 dh_image = image_name[len(registry) + 1 :] if is_private else image_name
+                plain_http = is_private and registry_is_insecure()
+                tls_flag = "--tls-verify=false " if cli == "podman" and plain_http else ""
 
                 def _image_exists(img):
                     r = self._ssh_run(
                         ssh,
-                        f"docker image inspect {shlex.quote(img + ':' + tag)} > /dev/null 2>&1 "
+                        f"{cli} image inspect {shlex.quote(img + ':' + tag)} > /dev/null 2>&1 "
                         "&& echo 'EXISTS' || echo 'NOT_FOUND'",
                         img,
                     )
@@ -144,7 +152,7 @@ class ComposeDeployer(Deployer):
                     """获取远程 registry 的 manifest digest(仅拉 manifest,不下载层)"""
                     r = self._ssh_run(
                         ssh,
-                        f"timeout 10 docker manifest inspect {shlex.quote(img + ':' + tag)} 2>&1 "
+                        f"timeout 10 {cli} manifest inspect {tls_flag}{shlex.quote(img + ':' + tag)} 2>&1 "
                         "| grep -oE 'sha256:[a-f0-9]{64}' | head -1",
                         img,
                     )
@@ -155,7 +163,7 @@ class ComposeDeployer(Deployer):
                     """本地镜像是否包含指定的 registry digest"""
                     r = self._ssh_run(
                         ssh,
-                        f"docker image inspect {shlex.quote(img + ':' + tag)} "
+                        f"{cli} image inspect {shlex.quote(img + ':' + tag)} "
                         "--format '{{.RepoDigests}}' 2>/dev/null",
                         img,
                     )
@@ -179,9 +187,9 @@ class ComposeDeployer(Deployer):
                         return False
                     return True
 
-                if is_private and registry_is_insecure():
+                if plain_http:
                     self._log(callback, S("deploy_log.registry_insecure_check", registry=registry))
-                    check = ensure_insecure_registry(ssh, registry, allow_auto=settings.registry_insecure_auto)
+                    check = ensure_insecure_registry(ssh, registry, allow_auto=settings.registry_insecure_auto, cli=cli)
                     if not check.ok:
                         self._log(callback, S("deploy_log.registry_insecure_blocked", registry=registry))
                         return DeployResult(
@@ -189,7 +197,7 @@ class ComposeDeployer(Deployer):
                             status="failed",
                             output=(
                                 f"Registry {registry} is declared as plain HTTP by the Glue contract "
-                                f"(registry_url starts with http://) and the target docker daemon does not "
+                                f"(registry_url starts with http://) and the target {cli} runtime does not "
                                 f"allow it.\n\n{check.detail}"
                             ),
                         )
@@ -202,7 +210,7 @@ class ComposeDeployer(Deployer):
                     self._log(callback, S("deploy_log.registry_login", registry=registry))
                     login_out = self._ssh_run(
                         ssh,
-                        f"echo {shlex.quote(settings.registry_password)} | docker login {shlex.quote(registry)} -u {shlex.quote(settings.registry_user or '')} --password-stdin 2>&1",
+                        f"echo {shlex.quote(settings.registry_password)} | {cli} login {tls_flag}{auth_flag}{shlex.quote(registry)} -u {shlex.quote(settings.registry_user or '')} --password-stdin 2>&1",
                         image,
                     )
                     if "Login Succeeded" in login_out.output:
@@ -216,7 +224,7 @@ class ComposeDeployer(Deployer):
                     self._log(callback, S("deploy_log.pulling_image"))
                     pull_text, _ = self._ssh_exec_stream(
                         ssh,
-                        f"cd {path_q} && COLUMNS=512 timeout 600 docker-compose pull {shlex.quote(project_short)} 2>&1",
+                        f"cd {path_q} && COLUMNS=512 timeout 600 {auth_env}{compose} pull {shlex.quote(project_short)} 2>&1",
                         callback,
                     )
                 else:
@@ -230,8 +238,8 @@ class ComposeDeployer(Deployer):
                         status="failed",
                         output=(
                             f"Image pull failed: registry {registry} is plain HTTP but not allowed by the "
-                            f"target docker daemon (no Docker Hub fallback for this failure).\n\n"
-                            f"{pull_text}\n\n{guidance(registry)}"
+                            f"target {cli} runtime (no Docker Hub fallback for this failure).\n\n"
+                            f"{pull_text}\n\n{guidance(registry, cli=cli)}"
                         ),
                     )
 
@@ -242,7 +250,7 @@ class ComposeDeployer(Deployer):
                         self._log(callback, S("deploy_log.pulling_image"))
                         dh_pull, _ = self._ssh_exec_stream(
                             ssh,
-                            f"cd {path_q} && COLUMNS=512 timeout 600 docker-compose pull {shlex.quote(project_short)} 2>&1",
+                            f"cd {path_q} && COLUMNS=512 timeout 600 {auth_env}{compose} pull {shlex.quote(project_short)} 2>&1",
                             callback,
                         )
                         pull_text += "\n" + dh_pull
@@ -267,12 +275,12 @@ class ComposeDeployer(Deployer):
                     inspect_image = dh_image if _image_exists(dh_image) else image_name
                     inspect_q = shlex.quote(inspect_image)
                     dig, _, _ = _exec_on(
-                        ssh, f"docker image inspect --format '{{{{index .RepoDigests 0}}}}' {inspect_q} 2>/dev/null"
+                        ssh, f"{cli} image inspect --format '{{{{index .RepoDigests 0}}}}' {inspect_q} 2>/dev/null"
                     )
                     if dig.strip():
                         img_digest = dig.strip()
                     tag_full, _, _ = _exec_on(
-                        ssh, f"docker image inspect --format '{{{{index .RepoTags 0}}}}' {inspect_q} 2>/dev/null"
+                        ssh, f"{cli} image inspect --format '{{{{index .RepoTags 0}}}}' {inspect_q} 2>/dev/null"
                     )
                     if tag_full.strip():
                         img_status = tag_full.strip()
@@ -294,17 +302,15 @@ class ComposeDeployer(Deployer):
                 self._log(callback, S("deploy_log.checking_version"))
                 before = self._ssh_run(
                     ssh,
-                    f"cd {path_q} && docker-compose ps -q 2>/dev/null | xargs docker inspect "
-                    f"--format '{{{{.Name}}}} {{{{.Config.Image}}}}' 2>/dev/null | grep -F -- {shlex.quote(project_short)}",
+                    f"cd {path_q} && {cli} ps --format '{{{{.Names}}}} {{{{.Image}}}}' 2>/dev/null "
+                    f"| grep -F -- {shlex.quote(project_short)}",
                     image,
                 )
                 self._log(callback, S("deploy_log.current_version"))
                 self._log(callback, before.output or S("deploy_log.no_output"))
 
                 self._log(callback, S("deploy_log.starting_deploy"))
-                up_cmd = (
-                    f"cd {path_q} && docker-compose {env_flag} up -d --force-recreate {shlex.quote(project_short)} 2>&1"
-                )
+                up_cmd = f"cd {path_q} && {compose} {env_flag} up -d --force-recreate {shlex.quote(project_short)} 2>&1"
                 deploy_text, up_ec = retry_idempotent(
                     lambda: self._ssh_exec_stream(ssh, up_cmd, callback),
                     attempts=settings.deploy_retry_attempts,
@@ -320,14 +326,14 @@ class ComposeDeployer(Deployer):
 
                 running = self._ssh_run(
                     ssh,
-                    f"cd {path_q} && docker-compose ps -q 2>/dev/null | xargs docker inspect "
-                    f"--format '{{{{.Name}}}} {{{{.Config.Image}}}}' 2>/dev/null | grep -F -- {shlex.quote(project_short)}",
+                    f"cd {path_q} && {cli} ps --format '{{{{.Names}}}} {{{{.Image}}}}' 2>/dev/null "
+                    f"| grep -F -- {shlex.quote(project_short)}",
                     image,
                 )
                 if not running.output.strip():
                     running = self._ssh_run(
                         ssh,
-                        f"docker ps --format '{{{{.Names}}}} {{{{.Image}}}}' 2>/dev/null | grep -F -- {shlex.quote(project_short)}",
+                        f"{cli} ps --format '{{{{.Names}}}} {{{{.Image}}}}' 2>/dev/null | grep -F -- {shlex.quote(project_short)}",
                         image,
                     )
 
@@ -408,13 +414,14 @@ class ComposeDeployer(Deployer):
         return ssh_exec_stream(ssh, cmd, lambda msg: self._log(callback, msg))
 
     def stop(self, target: DeployTarget, project: str, **kwargs) -> dict:
-        """停止服务:docker-compose down"""
+        """停止服务:Compose down"""
         target_path = kwargs.get("target_path", "")
         if not target_path:
             return {"success": False, "output": "Compose stop: missing target_path"}
-        cmd = f"cd {shlex.quote(target_path)} && docker-compose down"
         try:
             with ssh_session(target, settings.ssh_timeout) as ssh:
+                engine = detect_container_engine(ssh, target.engine)
+                cmd = f"cd {shlex.quote(target_path)} && {engine.compose} down"
                 _, stdout, stderr = ssh.exec_command(cmd, timeout=settings.ssh_timeout)
                 out = stdout.read().decode(errors="replace").strip()
                 err = stderr.read().decode(errors="replace").strip()

@@ -32,6 +32,7 @@
                   <option value="">{{ $t('ci.deployTo') }}</option>
                   <option value="ssh">{{ $t('ci.ssh') }}</option>
                   <option value="docker">{{ $t('ci.docker') }}</option>
+                  <option value="podman">{{ $t('ci.podman') }}</option>
                   <option value="k8s">{{ $t('ci.k8s') }}</option>
                 </select>
               </td>
@@ -141,7 +142,7 @@ function quickDeploy(e, p) {
   const target = e.target.value
   if (!target) return
   e.target.value = ''
-  const routeMap = { ssh: '/deploy/ssh', docker: '/deploy/docker', k8s: '/deploy/k8s' }
+  const routeMap = { ssh: '/deploy/ssh', docker: '/deploy/docker', podman: '/deploy/docker', k8s: '/deploy/k8s' }
   router.push({ path: routeMap[target], query: { project: p.job_name, tag: p.latest_tag } })
 }
 

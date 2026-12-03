@@ -1,11 +1,12 @@
 """监控工具函数 - SSH 测试 + 缓存 + 目标构造(被 monitor 路由和 alert_service 共用)"""
 
+import json
 import threading
 import time
 
 from backend.config import settings
 from backend.crypto import decrypt_strict, DecryptError
-from backend.deployers.base import DeployTarget, _ssh_cmd
+from backend.deployers.base import DeployTarget, _ssh_cmd, probe_container_engines
 
 
 _cache: dict[str, tuple[float, object]] = {}
@@ -17,7 +18,7 @@ _CACHE_TTL: dict[str, int] = {}
 
 
 def _get_cache_ttl() -> dict[str, int]:
-    """懒加载缓存 TTL,确保 settings 已初始化"""
+    """首次访问时从 settings 加载缓存 TTL"""
     if not _CACHE_TTL:
         _CACHE_TTL.update(
             {
@@ -94,8 +95,17 @@ def _parse_kubectl_top(text: str, has_header: bool = False) -> list[dict]:
     return items
 
 
-def _ssh_test(ssh) -> dict:
-    """SSH 连接后执行一段复合脚本,获取系统资源摘要"""
+def _ssh_test(ssh, engine: str = "") -> dict:
+    """执行复合脚本并返回系统资源摘要,engine 选择容器信息命令"""
+    if not engine:
+        engines = probe_container_engines(ssh)
+        engine = engines[0] if len(engines) == 1 else ""
+    if engine == "podman":
+        container_cmd = "podman info --format json 2>/dev/null || echo N/A"
+    elif engine == "docker":
+        container_cmd = "docker info --format '{{.ContainersRunning}}/{{.Containers}}' 2>/dev/null || echo N/A"
+    else:
+        container_cmd = "echo N/A"
     script = r"""
 echo "---CPU_CORES---"
 nproc
@@ -110,8 +120,9 @@ df -h / 2>/dev/null | tail -1 | awk '{print $5" "$3"/"$2}'
 echo "---OS---"
 cat /etc/os-release 2>/dev/null | grep PRETTY_NAME | cut -d= -f2 | tr -d '"'
 echo "---DOCKER---"
-docker info --format '{{.ContainersRunning}}/{{.Containers}}' 2>/dev/null || echo "N/A"
+__CONTAINER_INFO__
 """
+    script = script.replace("__CONTAINER_INFO__", container_cmd)
     out = _ssh_cmd(ssh, script)
     result = {
         "cpu_cores": "?",
@@ -131,6 +142,7 @@ docker info --format '{{.ContainersRunning}}/{{.Containers}}' 2>/dev/null || ech
         return result
 
     current = None
+    docker_lines = []
     for line in out.split("\n"):
         line = line.strip()
         if line == "---CPU_CORES---":
@@ -158,11 +170,14 @@ docker info --format '{{.ContainersRunning}}/{{.Containers}}' 2>/dev/null || ech
         if not current or not line:
             continue
 
+        if current == "docker":
+            docker_lines.append(line)
+            continue
         if current == "cpu_cores":
             result["cpu_cores"] = line
             current = None
         elif current == "uptime":
-            if ":" in line and "-" not in line:  # uptime -s output: YYYY-MM-DD HH:MM:SS
+            if ":" in line and "-" not in line:
                 result["uptime_since"] = line
             elif line.isdigit():
                 result["uptime_seconds"] = int(line)
@@ -188,28 +203,37 @@ docker info --format '{{.ContainersRunning}}/{{.Containers}}' 2>/dev/null || ech
         elif current == "os":
             result["os"] = line
             current = None
-        elif current == "docker":
-            result["docker_containers"] = line
-            current = None
+
+    if docker_lines:
+        if engine == "podman":
+            try:
+                info = json.loads("\n".join(docker_lines))
+                store = info.get("store", {}).get("containerStore", {})
+                running = store.get("running")
+                total = store.get("number")
+                if running is not None and total is not None:
+                    result["docker_containers"] = f"{running}/{total}"
+            except (ValueError, AttributeError, TypeError):
+                result["docker_containers"] = "N/A"
+        else:
+            result["docker_containers"] = docker_lines[0]
 
     return result
 
 
 def _make_target(srv) -> DeployTarget:
-    """从数据库行构造 DeployTarget,自动解密 password / ssh_key.
-
-    解密失败(密钥错误 / 密文损坏)抛 DecryptError,由调用方的逐台 try/except 捕获
-    (该服务器标记为监控错误),不再静默返回空密码去连 SSH.
-    """
+    """从数据库行构造 DeployTarget,按 type 设置 engine,自动解密 password / ssh_key;解密失败抛 DecryptError"""
     try:
         password = decrypt_strict(srv["password"] or "")
         ssh_key = decrypt_strict(srv["ssh_key"] or "")
     except DecryptError as e:
         raise DecryptError(f"服务器「{srv.get('name')}」凭据解密失败：{e}") from e
+    srv_type = (srv.get("type") or "").lower()
     return DeployTarget(
         host=srv["host"],
         port=srv["port"],
         user=srv["user"],
         password=password,
         ssh_key=ssh_key,
+        engine=srv_type if srv_type in ("docker", "podman") else "",
     )

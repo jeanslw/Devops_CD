@@ -168,21 +168,10 @@ def check_servers_status(
     return result
 
 
-@router.post("/test-connection")
-def test_server_connection(
-    req: ServerRequest,
-    trust: bool = False,
-    sid: int = 0,
-    db: Database = Depends(get_db),
-    _user: dict = Depends(require_perm("cd.server-manage")),
-):
-    """测试服务器 SSH 连接.
-    trust=True 时会自动信任主机密钥并保存到 known_hosts.
-    sid>0 时为编辑已有服务器,凭据字段为 MASK/空 视为未修改,从数据库读取真实值.
-    """
+def _resolve_connection_credentials(req: ServerRequest, sid: int, db: Database) -> tuple[str, str]:
+    """解析测试连接与引擎探测使用的密码和私钥."""
     password = req.password
     ssh_key = req.ssh_key
-
     if sid:
         with db.conn() as conn:
             row = conn.execute("SELECT * FROM cd_servers WHERE id=?", (sid,)).fetchone()
@@ -195,11 +184,72 @@ def test_server_connection(
                     ssh_key = req.ssh_key
                 else:
                     ssh_key = decrypt(row["ssh_key"]) if row.get("ssh_key") else ""
-
     if req.auth_type == "password":
         ssh_key = ""
     elif req.auth_type == "key":
         password = ""
+    return password, ssh_key
+
+
+@router.post("/detect-container")
+def detect_server_container(
+    req: ServerRequest,
+    trust: bool = False,
+    sid: int = 0,
+    db: Database = Depends(get_db),
+    _user: dict = Depends(require_perm("cd.server-manage")),
+):
+    """探测目标机可用的容器引擎."""
+    from backend.deployers.base import DeployTarget, probe_container_engines, ssh_connect
+
+    password, ssh_key = _resolve_connection_credentials(req, sid, db)
+    if trust:
+        result = trust_ssh_host(
+            host=req.host,
+            port=req.port,
+            username=req.user,
+            password=password,
+            ssh_key=ssh_key,
+        )
+        if not result["success"]:
+            return {"success": False, "message": result["message"]}
+
+    try:
+        target = DeployTarget(host=req.host, port=req.port, user=req.user, password=password, ssh_key=ssh_key)
+        ssh = ssh_connect(target, timeout=10)
+        try:
+            engines = probe_container_engines(ssh)
+        finally:
+            ssh.close()
+    except (TimeoutError, ConnectionRefusedError, OSError):
+        return {"success": False, "message": "服务器不可达，请检查地址/端口/网络"}
+    except paramiko.AuthenticationException:
+        return {"success": False, "message": "认证失败，请检查用户名/密码/密钥"}
+    except paramiko.SSHException:
+        return {"success": False, "message": "SSH 协议错误，请检查服务端配置"}
+    except Exception as e:
+        logger.error("container engine detection failed", exc_info=e)
+        return {"success": False, "message": "探测失败，请检查主机配置"}
+    recommended = engines[0] if len(engines) == 1 else ""
+    message = "探测完成" if recommended else "探测完成，请手动选择容器类型"
+    if not engines:
+        message = "未发现可用的 docker 或 podman"
+    return ok(message=message, data={"engines": engines, "recommended": recommended})
+
+
+@router.post("/test-connection")
+def test_server_connection(
+    req: ServerRequest,
+    trust: bool = False,
+    sid: int = 0,
+    db: Database = Depends(get_db),
+    _user: dict = Depends(require_perm("cd.server-manage")),
+):
+    """测试服务器 SSH 连接.
+    trust=True 时会自动信任主机密钥并保存到 known_hosts.
+    sid>0 时为编辑已有服务器,凭据字段为 MASK/空 视为未修改,从数据库读取真实值.
+    """
+    password, ssh_key = _resolve_connection_credentials(req, sid, db)
 
     if trust:
         result = trust_ssh_host(

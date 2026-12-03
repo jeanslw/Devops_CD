@@ -1,6 +1,6 @@
 """请求模型"""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 
 class ServerRequest(BaseModel):
@@ -13,6 +13,15 @@ class ServerRequest(BaseModel):
     ssh_key: str = ""
     type: str = "ssh"
     tags: str = ""
+
+    @field_validator("type")
+    @classmethod
+    def _validate_type(cls, v: str) -> str:
+        """校验服务器类型取值"""
+        value = (v or "").strip().lower()
+        if value not in ("ssh", "docker", "podman", "k8s", "argocd", "fluxcd"):
+            raise ValueError("服务器类型只支持 ssh / docker / podman / k8s / argocd / fluxcd")
+        return value
 
 
 class TagRequest(BaseModel):

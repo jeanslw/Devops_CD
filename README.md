@@ -1,6 +1,6 @@
 # Devops-Glue CD
 
-A FastAPI-based continuous deployment service that works alongside [Devops-Glue API](https://github.com/jeanslw/Devops-Glue.git) to deploy Docker images to Docker or Kubernetes clusters. 
+A FastAPI-based continuous deployment service that works alongside [Devops-Glue API](https://github.com/jeanslw/Devops-Glue.git) to deploy Docker images to Docker, Podman or Kubernetes clusters.
 
 [![Releases](https://img.shields.io/github/v/release/jeanslw/Devops_CD?style=flat-square&label=Release)](https://github.com/jeanslw/devops_cd/releases/latest)
 [![CI Pipeline](https://github.com/jeanslw/Devops_CD/actions/workflows/ci.yml/badge.svg)](https://github.com/jeanslw/Devops_CD/actions/workflows/ci.yml)
@@ -25,7 +25,8 @@ A FastAPI-based continuous deployment service that works alongside [Devops-Glue 
 - **Framework**：FastAPI + uvicorn (async)
 - **Frontend**：Vue 3 + Vite + Vue Router 4 + xterm.js 5.3
 - **Database**：SQLite / MySQL 8.0+ / MariaDB 10.4+
-- **Port**：8081
+- **Port**: 8081 by default; set `PORT` in `.env` to change it
+- **Container engines**: Docker or Podman on target hosts; Compose uses `docker-compose` / `docker compose`, or `podman compose` / `podman-compose`
 - **Authentication**: Devops-Glue single sign-on (OIDC), the only login method. Identity and permissions come from the Glue API. 
 <details>
 ## <summary> Quick Start (click to expand)</summary>
@@ -46,10 +47,10 @@ pip install -r requirements.txt
 # Configure environment (deployment values: database / Harbor / CI credentials / SECRET_KEY)
 cp .env.example .env
 # DB_DRIVER=sqlite (default; a dedicated .db file works — or share the PHP API's file, e.g. ../php_api/config/data/data.db)
-# or DB_DRIVER=mysql (recommended; dedicated CD database, or shared with the PHP API)
+# or DB_DRIVER=mysql (dedicated CD database, or shared with the PHP API; suitable for concurrent writes)
 # SECRET_KEY: bare-metal may leave it empty (auto-generates .cd_secret_key); docker compose REQUIRES it
 # (read-only container cannot write the key file) — openssl rand -base64 32 (see docs/ADMIN_MANUAL.md)
-# Application parameters (timeouts / cache TTLs / intervals / monitoring switch) live in config/app.env with sane defaults
+# Application parameters (timeouts / cache TTLs / intervals / monitoring switch) live in config/app.env with default values
 # Authentication: Devops-Glue single sign-on (OIDC) => set OIDC_ISSUER / CD_OIDC_SECRET / CD_OIDC_REDIRECT_URI in .env
 
 python main.py
@@ -65,7 +66,7 @@ docker compose up -d --build
 # Open http://localhost:8081
 ```
 </details>
-> **SQLite caveat**：The CD Service can use its own SQLite file; if it shares one with the PHP API, mount the database directory as a shared volume when deploying in containers. For production, MySQL or MariaDB 10.4+ is strongly recommended to avoid SQLite write contention.
+> **SQLite caveat**：The CD Service can use its own SQLite file; the shipped `docker-compose.yml` already mounts a writable `cd_data:/data` volume, so set `DB_PATH=/data/data.db` (uncomment the SQLite `environment` block). If the file is shared with the PHP API, replace the named volume with a bind mount to the same host directory (e.g. `config/data:/data:rw`) so both containers see the same file; the container root filesystem is read-only. For concurrent CD and PHP API writes, consider MySQL or MariaDB 10.4+; SQLite can encounter write contention in this mode.
 
 ## Documentation
 

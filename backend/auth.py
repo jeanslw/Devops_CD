@@ -242,6 +242,7 @@ _DEPLOY_PERM_MAP: dict = {
     "ssh": "cd.deploy.single",
     "compose": "cd.deploy.docker",
     "docker": "cd.deploy.docker",
+    "podman": "cd.deploy.docker",
     "k8s/kubectl": "cd.deploy.k8s",
     "k8s/argocd": "cd.deploy.k8s",
     "k8s/fluxcd": "cd.deploy.k8s",

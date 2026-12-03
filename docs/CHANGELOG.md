@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.6.4 (2026-12-04)
+
+- **Added**
+  - Server types now include `podman`; the server form can probe the host for Docker/Podman and fills in the type when only one engine is found.
+  - Compose deployment accepts Podman servers, using `podman compose` or `podman-compose` on the target.
+  - Podman servers appear in container monitoring with type labels, capability status and container metrics.
+  - Plain-HTTP private registries on Podman hosts are checked through `registries.conf`, with credentials in `~/.config/containers/auth.json`.
+- **Changed**
+  - New servers start with no type and must be assigned explicitly before saving.
+  - The Docker quick-deploy option and the Compose page both list Docker and Podman servers and route them to Compose deployment.
+  - Compose commands follow the selected engine instead of always using Docker commands.
+  - The container deployment menu and route title use the engine-neutral "Deploy to Container" wording.
+- **Fixed**
+  - Hosts with both Docker and Podman no longer get an automatically chosen type; the form requires a manual selection.
+  - Podman hosts no longer run Docker-only Compose commands when deploying or stopping services.
+  - Container monitoring and alerts no longer require a Compose provider; only CLI availability is checked.
+  - Container detection for an existing server passes its ID so masked credentials resolve to the stored values.
+  - Artifact pagination clamps invalid page and page-size values to bounded ranges.
+  - Webhook receiving moves token lookup, event writes and automatic forwarding to worker threads.
+  - The container now honors the configured `PORT`, including its health check and published port.
+
 ## v1.6.3 (2026-11-23)
 
 - **Added**

@@ -20,7 +20,7 @@
 		│   选择 Project + Tag  ──→  部署执行                         │
 		│                              ↓                              │
 		│   ┌──────────────┐  ┌──────────────┐  ┌──────────────┐      │
-		│   │  SSH 脚本    │  │Docker Compose│  │  Kubernetes  │      │
+		│   │  SSH 脚本    │  │Docker/Podman │  │  Kubernetes  │      │
 		│   │  Ansible     │  │  SFTP + up   │  │ kubectl/Helm │      │
 		│   │              │  │              │  │ ArgoCD/FluxCD│      │
 		│   └──────────────┘  └──────────────┘  └──────────────┘      │
@@ -62,12 +62,14 @@
 |----------|------|---------|
 | SSH 单机 | 自定义命令 | Shell 脚本，支持 `{image}` `{tag}` `{project}` 占位符 |
 | SSH 单机 | Ansible Playbook | `ansible-playbook -e image={image} -e tag={tag}` |
-| Docker Compose | 远程 YAML | `cd {path} && docker compose up -d` |
-| Docker Compose | 在线编写 | SFTP 上传 compose YAML → 自动建目录 → 启动 |
+| Compose（Docker / Podman） | 远程 YAML | 按服务器类型选择引擎：`docker-compose` / `docker compose` 或 `podman compose` / `podman-compose` up -d |
+| Compose（Docker / Podman） | 在线编写 | SFTP 上传 compose YAML → 自动建目录 → 启动 |
 | K8s kubectl | SSH | 默认 `kubectl set image`；YAML `apply` 为高级模式 |
 | K8s Helm | SSH kubectl | `helm upgrade --install` + 版本验证 |
 | K8s Argo CD | REST API | PATCH image → sync → 轮询 Healthy |
 | K8s Flux CD | SSH kubectl | PATCH 资源 → wait ready |
+
+服务器表单提供 `ssh`、`docker`、`podman`、`k8s`；API 校验器还接受 `argocd`、`fluxcd`，监控将后两者归入 K8s，部署模式另行选择。容器类型可显式选择或经 SSH 探测。Docker 与 Podman 服务器共用 Compose 部署器，由所选引擎决定 Compose 提供者（`docker-compose` / `docker compose`，或 `podman compose` / `podman-compose`）。容器监控使用容器指标接口。
 
 ## 设计模式
 
@@ -116,5 +118,5 @@
 - Git 平台（GitLab/Gitee/GitHub/Gitea）→ 统一对接
 - CI 引擎（Jenkins/GitLab CI）→ 双通道统一
 - 镜像仓库（Harbor）→ 扫描同步
-- 部署目标（SSH/Docker/K8s）→ 统一执行
+- 部署目标（SSH/Docker/Podman/K8s）→ 统一执行
 - 通知（钉钉/企微）→ 自动推送

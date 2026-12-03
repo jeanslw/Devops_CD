@@ -153,6 +153,7 @@ _LANG_MAP = {
             "remote": "远程部署",
             "commands": "自定义命令",
             "docker": "Docker",
+            "podman": "Podman",
             "kubectl": "Kubectl",
             "helm": "Helm",
             "argocd": "Argo CD",

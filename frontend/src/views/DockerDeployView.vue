@@ -40,6 +40,7 @@
           <div>
             <label>{{ $t('deploy.server') }}</label>
             <MultiSelect v-model="selectedServers" :servers="dockerServers" />
+            <div style="font-size:11px;color:var(--text-dim)">{{ $t('dockerDeploy.serverHint') }}</div>
           </div>
           <div v-if="mode === 'remote'">
             <label>{{ $t('dockerDeploy.appPath') }}</label>
@@ -168,7 +169,7 @@ async function loadServers() {
     const r = await fetch(`/api/servers?_=${Date.now()}`, { headers: auth.A() })
     if (auth.handle401(r)) return
     const all = await r.json()
-    dockerServers.value = all.filter(s => s.type === 'docker')
+    dockerServers.value = all.filter(s => s.type === 'docker' || s.type === 'podman')
   } catch (e) {}
 }
 

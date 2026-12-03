@@ -4,7 +4,7 @@
 
 ## 1. Overview
 
-Devops-Glue CD is a continuous deployment service that works alongside [Devops-Glue API](https://github.com/jeanslw/Devops-Glue.git) to deploy Harbor images to Docker or Kubernetes clusters. A unified panel handles project selection, tag confirmation, deployment execution, log viewing, and notification dispatch.
+Devops-Glue CD is a continuous deployment service that works alongside [Devops-Glue API](https://github.com/jeanslw/Devops-Glue.git) to deploy Harbor images to Docker, Podman or Kubernetes clusters. A unified panel handles project selection, tag confirmation, deployment execution, log viewing, and notification dispatch.
 
 ```
 CI (Jenkins / GitLab CI / Custom_Push)
@@ -24,17 +24,17 @@ CD Panel (this project)
 
 | Module | Description |
 |--------|-------------|
-| Deployment | Select CI project → choose tag → pick deployment mode → one-click deploy |
-| Deploy Modes | SSH command, Ansible, Docker Compose, K8s kubectl/Helm/ArgoCD/FluxCD |
+| Deployment | Select CI project → choose tag → pick deployment mode → start deployment |
+| Deploy Modes | SSH command, Ansible, Compose on Docker/Podman, K8s kubectl/Helm/ArgoCD/FluxCD |
 | CI Build Management | Trigger Jenkins/GitLab CI builds, view build history and build logs (HTTP proxy to CI API) |
 | Webhook Receiver | Receive CI build/deploy events, auto-forward to DingTalk/WeCom/custom bots, browse event history |
-| Monitoring | CPU, memory, disk, Docker containers, K8s nodes/pods (real-time) |
-| Custom Monitors | Execute custom SSH commands, parse CSV/KV/JSON output, monitor anything |
+| Monitoring | CPU, memory, disk, Docker/Podman containers, K8s nodes/pods |
+| Custom Monitors | Execute custom SSH commands and parse CSV/KV/JSON output into custom metrics |
 | Alerts | Threshold-based resource alerts, push via DingTalk/WeCom/custom webhooks |
 | Deployment Approval | Per-project approval rules; gated deploys queue as tickets — approve/reject/cancel, scheduled publish, badge reminders, requester-triggered execution with live logs |
 | Web Shell | In-browser SSH terminal, SFTP file upload |
-| Artifact Registry | Harbor image browsing, vulnerability scanning, safe tag deletion |
-| Server Management | Server CRUD, tag-based grouping, SSH/Docker/K8s types |
+| Artifact Registry | Harbor image browsing, vulnerability scanning, tag deletion |
+| Server Management | Server CRUD, tag-based grouping, SSH/Docker/Podman/K8s types; container type can be detected from the host |
 
 ## 3. Deployment Modes
 
@@ -42,8 +42,8 @@ CD Panel (this project)
 |------|------|-------------|
 | SSH (single host) | Custom Command | Shell script with `{image}` `{tag}` `{project}` placeholders |
 | SSH (single host) | Ansible Playbook | `ansible-playbook -e image={image} -e tag={tag}` |
-| Docker Compose | Remote YAML | Rewrite `IMAGE`/`TAG` in the remote `.env` → `cd {path} && docker compose up -d` |
-| Docker Compose | Inline YAML | SFTP upload compose YAML → auto-create dir → startup |
+| Compose (Docker / Podman) | Remote YAML | Rewrite `IMAGE`/`TAG` in the remote `.env` → Compose up (`docker-compose` / `docker compose` / `podman compose` / `podman-compose`) |
+| Compose (Docker / Podman) | Inline YAML | SFTP upload compose YAML → auto-create dir → startup |
 | K8s kubectl | SSH | `kubectl set image` by default; YAML `apply` is advanced |
 | K8s Helm | SSH kubectl | `helm upgrade --install` + version verification |
 | K8s Argo CD | REST API | PATCH image → sync → poll until Healthy |
@@ -68,7 +68,7 @@ Rollback output is streamed live (SSE). If rollback approval is enabled, the rol
 1. Open the "Custom Resources" page
 2. Fill in **resource name**, **monitor command**, and select **output format**
 3. Add **metrics**: specify field key, metric name, and unit
-4. Select **target servers** (SSH or Docker type)
+4. Select **target servers** (SSH, Docker or Podman type)
 5. Click "Test" to verify parsing
 
 ### 4.2 Examples
@@ -107,14 +107,14 @@ If test results show `—` for values:
 
 ## 5. Alert Rules
 
-Set threshold alerts for system resources, Docker containers, K8s pods, and custom monitors.
+Set threshold alerts for system resources, Docker/Podman containers, K8s pods, and custom monitors.
 
 | Resource Type | Description |
 |---------------|-------------|
 | CPU | 1-minute load average ÷ core count |
 | Memory | Used percentage |
 | Disk | Root partition usage |
-| Docker CPU/Memory | Per-container resource usage |
+| Docker/Podman CPU/Memory | Per-container resource usage |
 | Pod CPU/Memory | K8s pod resource usage |
 | Process CPU/Memory | Top process monitoring |
 | Custom | Custom monitor metrics (select monitor + metric) |
@@ -144,7 +144,7 @@ The **Build Management** menu proxies requests to Devops-Glue (CI) HTTP API, ena
 
 ## 7. Webhook Receiver & Event Forwarding
 
-The **Webhooks** menu lets you create secure public endpoints for CI/Jenkins/GitLab to push build-completion events into CD, with optional auto-forwarding to notification bots.
+The **Webhooks** menu lets you create token-authenticated public endpoints for CI/Jenkins/GitLab to push build-completion events into CD, with optional auto-forwarding to notification bots.
 
 ### 7.1 Concepts
 
@@ -250,6 +250,7 @@ cd_service/
 | DELETE | `/api/servers/{id}` | 🔑 | Delete server (`cd.server-manage`) |
 | GET | `/api/servers/status` | ✅ | Server connectivity status |
 | POST | `/api/servers/test-connection` | 🔑 | Test SSH connection before saving (`cd.server-manage`) |
+| POST | `/api/servers/detect-container` | 🔑 | Detect Docker/Podman engines on the target host (`cd.server-manage`) |
 | POST | `/api/servers/{id}/trust` | 🔑 | Trust the server's changed SSH host key (`cd.server-manage`) |
 | **Deploy & Rollback (SSH / Compose)** | | | |
 | POST | `/api/deploy` | 🔑 | Deploy (`cd.deploy-manage`; returns `pending` + `approval_id` when an approval rule matches; `scheduled_at` for scheduled publish) |
@@ -293,7 +294,7 @@ cd_service/
 | GET | `/api/monitor/nodes/{id}` | 🔑 | K8s node metrics (`cd.monitor.app`) |
 | GET | `/api/monitor/pods/{id}` | 🔑 | K8s pod metrics (`cd.monitor.app`) |
 | GET | `/api/monitor/pod-detail/{id}` | 🔑 | Single pod detail — containers, restarts, node (`cd.monitor.app`) |
-| GET | `/api/monitor/docker/{id}` | 🔑 | Docker container metrics (`cd.monitor.app`) |
+| GET | `/api/monitor/docker/{id}` | 🔑 | Docker/Podman container metrics (`cd.monitor.app`) |
 | **Custom Monitors** | | | |
 | GET | `/api/custom-monitors` | ✅ | Custom monitor list |
 | POST | `/api/custom-monitors` | 🔑 | Create custom monitor (`cd.server-manage`) |

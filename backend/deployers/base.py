@@ -353,6 +353,86 @@ def _exec_on(ssh, cmd: str, timeout: int = 130) -> tuple[str, str, int]:
     return o, e, exit_code
 
 
+@dataclass(frozen=True)
+class ContainerEngine:
+    """目标机容器引擎:cli 为引擎命令,compose 为 Compose 命令."""
+
+    cli: str
+    compose: str
+
+
+_ENGINE_PROBE_SCRIPT = (
+    "if command -v podman >/dev/null 2>&1 && podman info >/dev/null 2>&1; then echo CD_ENGINE_PODMAN=1; fi; "
+    "if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then echo CD_ENGINE_DOCKER=1; fi; "
+    "if command -v docker-compose >/dev/null 2>&1; then echo CD_COMPOSE_V1=1; "
+    "elif docker compose version >/dev/null 2>&1; then echo CD_COMPOSE_V2=1; fi; "
+    "if podman compose version >/dev/null 2>&1; then echo CD_COMPOSE_PODMAN=1; "
+    "elif command -v podman-compose >/dev/null 2>&1; then echo CD_COMPOSE_PODMAN_BIN=1; fi"
+)
+
+
+def _engine_flags(ssh) -> dict[str, str]:
+    """在目标机探测容器引擎与 Compose 提供者,返回标记字典."""
+    out, _, _ = _exec_on(ssh, _ENGINE_PROBE_SCRIPT)
+    return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+
+
+def probe_container_engines(ssh) -> list[str]:
+    """返回目标机可用的容器引擎列表,顺序为 docker、podman."""
+    flags = _engine_flags(ssh)
+    return [
+        name for name, key in (("docker", "CD_ENGINE_DOCKER"), ("podman", "CD_ENGINE_PODMAN")) if flags.get(key) == "1"
+    ]
+
+
+def _select_container_cli(flags: dict[str, str], preferred: str = "") -> str:
+    """根据探测标记选择容器 CLI,不要求目标机安装 Compose."""
+    has_docker = flags.get("CD_ENGINE_DOCKER") == "1"
+    has_podman = flags.get("CD_ENGINE_PODMAN") == "1"
+    preferred = (preferred or "").strip().lower()
+    if preferred and preferred not in ("docker", "podman"):
+        raise RuntimeError(f"未知容器引擎类型: {preferred}")
+    if preferred == "docker" and not has_docker:
+        raise RuntimeError("目标机 docker 不可用")
+    if preferred == "podman" and not has_podman:
+        raise RuntimeError("目标机 podman 不可用")
+    if preferred:
+        return preferred
+    if has_docker and has_podman:
+        raise RuntimeError("目标机同时存在 docker 与 podman，请在服务器类型中明确指定")
+    if has_docker:
+        return "docker"
+    if has_podman:
+        return "podman"
+    raise RuntimeError("目标机未发现可用的 docker 或 podman")
+
+
+def detect_container_cli(ssh, preferred: str = "") -> str:
+    """选择监控和告警使用的容器 CLI,不检查 Compose 提供者."""
+    return _select_container_cli(_engine_flags(ssh), preferred)
+
+
+def detect_container_engine(ssh, preferred: str = "") -> ContainerEngine:
+    """按 preferred 或目标机探测结果确定容器引擎与 Compose 命令."""
+    flags = _engine_flags(ssh)
+    cli = _select_container_cli(flags, preferred)
+    if cli == "docker":
+        if flags.get("CD_COMPOSE_V1") == "1":
+            compose = "docker-compose"
+        elif flags.get("CD_COMPOSE_V2") == "1":
+            compose = "docker compose"
+        else:
+            raise RuntimeError("目标机未安装 docker-compose 或 docker compose")
+    else:
+        if flags.get("CD_COMPOSE_PODMAN") == "1":
+            compose = "podman compose"
+        elif flags.get("CD_COMPOSE_PODMAN_BIN") == "1":
+            compose = "podman-compose"
+        else:
+            raise RuntimeError("目标机未安装 podman compose 提供者或 podman-compose")
+    return ContainerEngine(cli=cli, compose=compose)
+
+
 def _ssh_cmd(ssh, cmd: str, timeout: int = 130) -> str:
     """执行 SSH 命令,返回 stdout+stderr 合并字符串(去重 fallback)"""
     o, e, _ = _exec_on(ssh, cmd, timeout=timeout)
@@ -507,8 +587,9 @@ class DeployTarget:
       - ansible:  ansible-playbook {path} -e image={image} tag={tag} project={project}
 
     Compose 模式:
-      - remote: cd {path} && IMAGE_TAG={tag} docker-compose up -d (默认)
+      - remote: cd {path} && IMAGE_TAG={tag} <compose> up -d (默认)
       - commands: options['commands']
+    engine: docker / podman,空值表示由目标机探测
 
     K8s 模式:
       - apply: kubectl apply -f {path} (默认,有 path 时)
@@ -522,6 +603,7 @@ class DeployTarget:
     ssh_key: str = ""
     path: str = ""
     mode: str = ""
+    engine: str = ""
     options: dict = field(default_factory=dict)
 
 

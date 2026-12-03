@@ -232,6 +232,46 @@ def forward_event(
     return ok(message="已转发到 Bot")
 
 
+def _find_enabled_webhook(db: Database, token: str):
+    """在线程中完成 token 查询,避免慢查询阻塞事件循环."""
+    with db.conn() as conn:
+        return _find_enabled_webhook_by_token(conn, token)
+
+
+def _store_and_forward_event(db: Database, webhook_id: int, payload_str: str) -> None:
+    """在线程中写入事件并按配置转发;网络发送始终位于数据库上下文之外."""
+    with db.conn() as conn:
+        row = conn.execute("SELECT enabled, bot_id FROM cd_webhooks WHERE id=?", (webhook_id,)).fetchone()
+        if not row or not row["enabled"]:
+            raise NotFoundError("Webhook 不存在或已禁用", error_key="errors.webhook_not_found")
+        bot_id = row["bot_id"]
+        cur = conn.execute(
+            "INSERT INTO cd_webhook_events (webhook_id, payload) VALUES (?,?)",
+            (webhook_id, payload_str),
+        )
+        event_id = cur.lastrowid
+
+    if not bot_id:
+        return
+    with db.conn() as conn:
+        bot = conn.execute("SELECT * FROM cd_bots WHERE id=?", (bot_id,)).fetchone()
+    if not bot:
+        return
+
+    bot = dict(bot)
+    try:
+        data = json.loads(payload_str)
+    except Exception:
+        data = {}
+    msg = _format_event_message(data, bot)
+    sent = send_webhook(bot["webhook_url"], msg, bot.get("type", ""))
+    with db.conn() as conn:
+        conn.execute(
+            "UPDATE cd_webhook_events SET forwarded=?, forwarded_at=? WHERE id=?",
+            (1 if sent else 0, datetime.now(timezone.utc), event_id),
+        )
+
+
 @router.post("/receive/{token}")
 async def receive_webhook(
     token: str,
@@ -239,10 +279,8 @@ async def receive_webhook(
     db: Database = Depends(get_db),
 ):
     """CI / 外部系统 POST 到此端点,靠 token 匹配配置;存记录,配了 bot_id 则自动转发."""
-    cd_deploy_gate(db)
-
-    with db.conn() as conn:
-        wh = _find_enabled_webhook_by_token(conn, token)
+    await asyncio.to_thread(cd_deploy_gate, db)
+    wh = await asyncio.to_thread(_find_enabled_webhook, db, token)
     if not wh:
         raise NotFoundError("Webhook 不存在或已禁用", error_key="errors.webhook_not_found")
     webhook_id = wh["id"]
@@ -266,34 +304,7 @@ async def receive_webhook(
     body = b"".join(chunks)
     payload_str = body.decode("utf-8", errors="replace") if body else "{}"
 
-    with db.conn() as conn:
-        row = conn.execute("SELECT enabled, bot_id FROM cd_webhooks WHERE id=?", (webhook_id,)).fetchone()
-        if not row or not row["enabled"]:
-            raise NotFoundError("Webhook 不存在或已禁用", error_key="errors.webhook_not_found")
-        bot_id = row["bot_id"]
-        cur = conn.execute(
-            "INSERT INTO cd_webhook_events (webhook_id, payload) VALUES (?,?)",
-            (webhook_id, payload_str),
-        )
-        event_id = cur.lastrowid
-
-    if bot_id:
-        with db.conn() as conn:
-            bot = conn.execute("SELECT * FROM cd_bots WHERE id=?", (bot_id,)).fetchone()
-        if bot:
-            bot = dict(bot)
-            try:
-                data = json.loads(payload_str)
-            except Exception:
-                data = {}
-            msg = _format_event_message(data, bot)
-            sent = await asyncio.to_thread(send_webhook, bot["webhook_url"], msg, bot.get("type", ""))
-            with db.conn() as conn:
-                conn.execute(
-                    "UPDATE cd_webhook_events SET forwarded=?, forwarded_at=? WHERE id=?",
-                    (1 if sent else 0, datetime.now(timezone.utc), event_id),
-                )
-
+    await asyncio.to_thread(_store_and_forward_event, db, webhook_id, payload_str)
     return ok(message="received")
 
 

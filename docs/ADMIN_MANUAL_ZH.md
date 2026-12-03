@@ -21,6 +21,7 @@
 
 | Devops-Glue API | Devops-Glue CD |
 |:---:|:---:|
+| v2.11.7 | v1.6.4 |
 | v2.11.0 | v1.6.3 |
 | v2.10.0 | v1.6.0 |
 | v2.9.0 | ≥v1.6.0 |
@@ -52,7 +53,7 @@
 
 | 组件 | 说明 |
 |------|------|
-| Docker / docker-compose | 单机 & Compose 部署目标 |
+| Docker / Podman + Compose 提供者 | 单机 & Compose 部署目标（`docker-compose`、`docker compose`、`podman compose` 或 `podman-compose`） |
 | Kubernetes 1.19 ~ 1.31 | K8s 集群（详见 K8s 版本策略） |
 | metrics-server | 资源监控前置依赖 |
 | Argo CD v2.9+ / Flux CD | GitOps CD（可选） |
@@ -115,10 +116,11 @@ OIDC_ISSUER=http://glue.example.com        # Glue 对外地址，须与 discover
 CD_OIDC_SECRET=                            # 与 Glue oauth_clients['cd']['secret'] 完全一致
 CD_OIDC_REDIRECT_URI=http://cd.example.com/api/auth/oidc/callback   # 与 Glue 登记值逐字符一致
 
-# ── 监听地址 / 时区（docker-compose 已注入 0.0.0.0:8081 与 TZ）──
+# ── 监听地址 / 时区 ──
+# 容器默认监听 8081，可在根 .env 中设置 PORT 修改
 # HOST=0.0.0.0
 # PORT=8081
-# TZ=Asia/Shanghai
+# TZ=Asia/Shanghai   # 仅在根 .env 中设置时才透传；compose 不注入 TZ
 ```
 
 ### 2.2 业务参数：`config/app.env`（随镜像发布，通常无需修改）
@@ -132,7 +134,6 @@ DB_POOL_MIN=2
 SSH_TIMEOUT=30
 SSH_KEEPALIVE=30
 SSH_AUTO_TRUST=false        # 已废弃，仅为兼容旧配置保留
-CONTAINER_RESTART_POLICY=always
 FLUX_NAMESPACE=flux-system
 K8S_HELM_TIMEOUT=300
 K8S_ROLLOUT_TIMEOUT=120
@@ -180,9 +181,34 @@ Devops-Glue 的 `docker-compose.yml` 内置 `devops-cd` 段（`build: ../Devops_
 | OIDC 单点登录 | `OIDC_ISSUER / CD_OIDC_SECRET / CD_OIDC_REDIRECT_URI` | 必填（缺一项启动记 ERROR，登录页提示缺哪些） |
 | Glue API | `CI_API_URL / CI_API_TOKEN` | 必填（登录必需） |
 | 镜像仓库凭据 | `REGISTRY_USER / REGISTRY_PASSWORD` | 必填（仓库地址与类型由 Glue 契约端点下发，不在本地配置） |
-| 明文 HTTP 仓库 | `REGISTRY_INSECURE_AUTO` | 可选（默认 `false`：部署前只检测目标机 `insecure-registries` 是否放行契约声明的 `http://` 仓库，未放行即中止并输出可复制的修复命令，且不回退 Docker Hub；`true`：由 CD 备份/合并目标机 `/etc/docker/daemon.json` 后 reload（失败回退 restart）docker） |
+| 明文 HTTP 仓库 | `REGISTRY_INSECURE_AUTO` | 可选（默认 `false`：部署前只检测目标引擎是否放行契约声明的 `http://` 仓库 —— Docker 查 `insecure-registries`，Podman 查 `registries.conf`，未放行即中止并输出可复制的修复命令，且不回退 Docker Hub；`true`：CD 备份后向目标机 `/etc/docker/daemon.json`（Docker）或 `~/.config/containers/registries.conf`（Podman）追加放行配置，Docker 必要时 reload/restart） |
 | 加密密钥 | `SECRET_KEY` | 可留空：首次运行自动生成 `.cd_secret_key`（勿提交、勿删除） |
-| 可选 | `TZ / HOST / PORT / DINGTALK_SECRET / CD_API_TOKEN`（启用 deploy-logs 拉取时必填） | 按需 |
+| 可选 | `TZ / HOST / PORT / DINGTALK_SECRET / CD_API_TOKEN`（启用 deploy-logs 拉取时必填） | 按需；`PORT` 修改监听端口，默认 8081，`TZ` 仅在根 `.env` 中设置时透传 |
+
+### 2.5 容器引擎（Docker / Podman）
+
+服务器类型包括 `ssh`、`docker`、`podman` 和 `k8s`。新增服务器**没有默认类型**：需显式选择，或在服务器表单点击「探测容器类型」。探测通过 SSH 检查目标机；只发现一种引擎时自动填入，Docker 与 Podman 同时存在时由用户手动选择。Docker 与 Podman 类型服务器都会出现在 Compose 部署页（`deploy_type=compose`）。
+
+| 引擎 | CLI | 目标机使用的 Compose 提供者 |
+|------|-----|------------------------------|
+| docker | `docker` | 优先 `docker-compose`（v1），没有时用 `docker compose`（v2） |
+| podman | `podman` | 优先 `podman compose` 包装器，没有时用 `podman-compose` |
+
+**明文 HTTP 私有仓库**：Glue 契约下发的仓库地址为 `http://` 时，部署前需确认目标引擎已放行。
+
+- Docker：在目标机 `/etc/docker/daemon.json`（或 `daemon.json.d/*.json`）的 `insecure-registries` 中加入仓库地址，然后 reload 或 restart docker。
+- Podman：在系统级 `/etc/containers/registries.conf`，或 SSH 用户级（rootless 同样使用）`~/.config/containers/registries.conf` 中加入：
+  ```toml
+  [[registry]]
+  prefix = "reg.example.com:5000"
+  location = "reg.example.com:5000"
+  insecure = true
+  ```
+  CD 会读取这些文件；`REGISTRY_INSECURE_AUTO=true` 时备份并追加到用户级文件，无需重启服务。此类仓库的登录与 manifest 查询同时带 `--tls-verify=false`。
+
+**凭据 / authfile**：Podman 登录通过 `--authfile` 写入 `$HOME/.config/containers/auth.json`，Compose 拉取时以 `REGISTRY_AUTH_FILE` 指向同一文件，因此 SSH 用户需对该目录有写权限。Docker 沿用守护进程已有的凭据存储。
+
+**Rootless 注意事项**：CD 以配置的 SSH 用户执行命令，因此生效的是该用户的 `registries.conf` 与 `auth.json`；该用户需能执行 `podman info`、`podman compose`（或 `podman-compose`），并能写入自己的 `~/.config/containers` 目录。Rootless 容器默认不能绑定特权宿主端口，应改用非特权映射端口或在宿主机调整 `net.ipv4.ip_unprivileged_port_start`。
 
 ## 3. 数据库说明
 
@@ -274,13 +300,13 @@ docker compose up -d
 # 访问 http://localhost:8081
 ```
 
-> **SQLite 注意**：容器部署时需将数据库目录挂载为共享卷，确保 CD 和 PHP API 能访问同一个 `.db` 文件。
+> **SQLite 注意**：随仓库提供的 `docker-compose.yml` 已挂载可写的 `cd_data:/data` 卷，设置 `DB_PATH=/data/data.db` 并取消 SQLite `environment` 段注释即可。若与 PHP API 共用同一个 `.db` 文件，需把命名卷替换为指向同一宿主机目录的绑定挂载（如 `config/data:/data:rw`），确保两个容器访问同一文件；容器根文件系统为只读。
 
 #### 与 Devops-Glue 部署关系
 
 CD Service 的 `cd_*` 表可与 Devops-Glue 共库（`devops_glue`），也可用 CD 专用库（如 `devops_cd`），根据是否同主机分为三种方式：
 
-**方式一：同主机合并部署（推荐）**
+**方式一：同主机合并部署**
 
 将 cd-service 服务块加入 Devops-Glue 的 `docker-compose.yml`，同一 compose 内 DNS 自动互通：
 
@@ -296,9 +322,9 @@ CD Service 的 `cd_*` 表可与 Devops-Glue 共库（`devops_glue`），也可�
     environment:
       PYTHONUNBUFFERED: "1"
       HOST: 0.0.0.0
-      PORT: 8081
+      PORT: ${PORT:-8081}
     ports:
-      - "8081:8081"
+      - "${PORT:-8081}:${PORT:-8081}"
     restart: unless-stopped
     depends_on:
       mysql:
@@ -392,11 +418,7 @@ npm run build    # 输出到 ../static/
 | Argo CD 部署 | 2.9+ | REST API，与 K8s 版本解耦 |
 | Flux CD 部署 | 0.x / 2.x | kubectl patch，与 K8s 版本解耦 |
 
-| 版本范围 | 状态 | 说明 |
-|----------|:--:|------|
-| 1.8 ~ 1.18 |  理论可用 | 未测试，早期 JSONPath 字段可能不一致 |
-| 1.19 ~ 1.31 | ✅ 推荐 | 所有功能验证通过 |
-| 1.32+ | 🔮 预期兼容 | 基础命令不变 |
+这里没有按 K8s 次版本维护验收矩阵。部署前应在目标集群验证所选模式使用的命令；早期 JSONPath 字段与集群 API 可能存在差异。
 
 > K8s 1.24+ 移除了 dockershim。使用 containerd/CRI-O 的集群，`docker stats` 不可用（不影响 `kubectl top pods`）。
 
@@ -455,11 +477,11 @@ Devops-Glue CD 支持四种 K8s 部署模式，每种模式的工作原理和 CD
 
 **CD 做了什么**：
 1. 通过 SSH 连接 K8s 节点
-2. 自动发现 Flux 资源（先精确匹配项目名，找不到则扫描 `flux-system` namespace 下所有 HelmRelease/Kustomization，按镜像名匹配）
+2. 按部署表单显式填写的资源名与类型查找 HelmRelease/Kustomization，不扫描命名空间按镜像名猜测目标
 3. 用 `kubectl patch` 更新镜像 tag：
    - **HelmRelease**：patch `spec.values.image.tag`
    - **Kustomization**：patch `spec.images[].newTag`
-4. 用 `kubectl annotate` 给资源打 `reconcile.fluxcd.io/requestedAt` 注解，强制触发 Flux 立即协调
+4. 用 `kubectl annotate` 设置 `reconcile.fluxcd.io/requestedAt` 注解，请求 Flux 执行协调
 5. 轮询等待 Flux 反应（最多 90s）：
    - 检测新 Pod 出现或旧 Pod 终止
    - 检查 Flux 资源的 Ready condition 是否报错
@@ -486,7 +508,7 @@ Devops-Glue CD 支持四种 K8s 部署模式，每种模式的工作原理和 CD
 | 部署执行者 | CD 直接执行 kubectl | Argo CD 执行 | Flux CD 执行 |
 | 镜像更新方式 | 渲染 YAML → apply | API patch Application 参数 | kubectl patch HelmRelease/Kustomization |
 | 触发方式 | 直接 apply | API 调用 sync | annotate 触发 reconcile |
-| 部署耗时 | 最快（~30s） | 中等（~60s，含同步等待） | 较长（~90s，含 Flux 协调） |
+| 完成判定 | `kubectl rollout status` | 轮询 Argo CD Health/Sync | 检查 Flux Ready 与 rollout status |
 | 网络要求 | 能 SSH 到 K8s 节点 | 能访问 Argo CD HTTPS | 能 SSH 到 K8s 节点 |
 | 额外组件 | 无 | Argo CD + Token | Flux CD + kubectl |
 | 适合团队 | 传统 kubectl 运维 | Argo CD GitOps | Flux CD GitOps |

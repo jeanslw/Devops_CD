@@ -19,7 +19,7 @@
 		│  Select Project / Tag ──→ Run Deployment                      │
 		│                              ↓                                │
 		│   ┌──────────────┐  ┌──────────────┐  ┌──────────────┐        │
-		│   │  SSH Scripts    │Docker Compose│  │  Kubernetes  │        │
+		│   │  SSH Scripts    │Docker/Podman │  │  Kubernetes  │        │
 		│   │  Ansible     │  │  SFTP + up   │  │ kubectl/Helm │        │
 		│   │              │  │              │  │ ArgoCD/FluxCD│        │
 		│   └──────────────┘  └──────────────┘  └──────────────┘        │
@@ -61,12 +61,14 @@
 | :--- | :--- | :--- |
 | SSH (single host) | Custom Command | Shell script with `{image}` `{tag}` `{project}` placeholders |
 | SSH (single host) | Ansible Playbook | `ansible-playbook -e image={image} -e tag={tag}` |
-| Docker Compose | Remote YAML | `cd {path} && docker compose up -d` |
-| Docker Compose | Inline YAML | SFTP upload compose YAML → auto-create dir → startup |
+| Compose (Docker / Podman) | Remote YAML | Engine from the server type: `docker-compose` / `docker compose` or `podman compose` / `podman-compose` up -d |
+| Compose (Docker / Podman) | Inline YAML | SFTP upload compose YAML → auto-create dir → startup |
 | K8s kubectl | SSH | `kubectl set image` by default; YAML `apply` is advanced |
 | K8s Helm | SSH kubectl | `helm upgrade --install` + version verification |
 | K8s Argo CD | REST API | PATCH image → sync → poll until Healthy |
 | K8s Flux CD | SSH kubectl | PATCH resource → wait for ready |
+
+The server form exposes `ssh`, `docker`, `podman` and `k8s`. The API validator additionally accepts `argocd` and `fluxcd`, which monitoring groups under K8s; the deployment mode is selected separately. Container types are selected explicitly or detected over SSH. Docker and Podman servers share the Compose deployer, which uses the selected engine's provider (`docker-compose` / `docker compose`, or `podman compose` / `podman-compose`). Container monitoring uses the container metrics endpoint.
 
 ## Design Patterns
 
@@ -115,5 +117,5 @@ Fragmented DevOps toolchain for SMBs:
 - Git platforms (GitLab/Gitee/GitHub/Gitea) → Unified integration
 - CI engines (Jenkins/GitLab CI) → Dual-channel unification
 - Image registry (Harbor) → Scan & sync
-- Deploy targets (SSH/Docker/K8s) → Unified execution
+- Deploy targets (SSH/Docker/Podman/K8s) → Unified execution
 - Notifications (DingTalk/WeCom) → Auto-push

@@ -60,13 +60,18 @@ class FakeStream:
 class FakeSSH:
     """handler(cmd) -> (stdout, stderr, exit_code)."""
 
-    def __init__(self, handler=None):
+    def __init__(self, handler=None, engine_flags=None):
         self._handler = handler
+        self._engine_flags = engine_flags
         self.commands = []
 
     def exec_command(self, cmd, timeout=None):
         self.commands.append(cmd)
-        out, err, ec = self._handler(cmd) if self._handler else ("", "", 0)
+        if "CD_ENGINE_PODMAN" in cmd:
+            flags = self._engine_flags if self._engine_flags is not None else "CD_ENGINE_DOCKER=1\nCD_COMPOSE_V1=1"
+            out, err, ec = flags, "", 0
+        else:
+            out, err, ec = self._handler(cmd) if self._handler else ("", "", 0)
         return (None, FakeStream(out, ec), FakeStream(err, ec))
 
     def close(self):
@@ -234,6 +239,88 @@ class TestComposeDeployer(unittest.TestCase):
             r = ComposeDeployer().stop(target, "app", target_path="/bad/path")
         self.assertFalse(r["success"])
         self.assertIn("compose file not found", r["output"])
+
+    def _run_remote(self, target, handler=None, engine_flags=None, stream_result=("Started", 0), registry=""):
+        fake = FakeSSH(handler, engine_flags=engine_flags)
+        session = MagicMock()
+        session.__enter__.return_value = fake
+        session.__exit__.return_value = False
+        stream_cmds = []
+
+        def fake_stream(ssh, cmd, *a, **k):
+            stream_cmds.append(cmd)
+            return stream_result
+
+        with (
+            patch("backend.deployers.compose.ssh_session", return_value=session),
+            patch("backend.deployers.compose.ssh_exec_stream", side_effect=fake_stream),
+            patch("backend.deployers.compose.registry_base_url", return_value=registry),
+            patch("backend.deployers.compose.registry_is_insecure", return_value=False),
+        ):
+            result = ComposeDeployer().deploy(target, "hub.example.com/app:v1.0", "group/app", "v1.0")
+        return result, fake.commands + stream_cmds
+
+    def _remote_handler(self, cmd):
+        if cmd.startswith("test -d"):
+            return ("OK", "", 0)
+        if "grep -v -e '^IMAGE='" in cmd:
+            return ("", "", 0)
+        if " cat " in cmd and ".env" in cmd:
+            return ("IMAGE=hub.example.com/app\nTAG=v1.0\n", "", 0)
+        if "login" in cmd:
+            return ("Login Succeeded", "", 0)
+        if "image inspect" in cmd and "echo 'EXISTS'" in cmd:
+            return ("EXISTS", "", 0)
+        if "manifest inspect" in cmd:
+            return ("", "", 0)
+        if "ps --format" in cmd:
+            return ("app hub.example.com/app:v1.0", "", 0)
+        return ("", "", 0)
+
+    def test_remote_version_check_uses_ps_format(self):
+        target = DeployTarget(host="1.2.3.4", user="root", path="/srv/app")
+        result, cmds = self._run_remote(target, self._remote_handler)
+        self.assertEqual(result.status, "ok", result.output)
+        ps_cmds = [c for c in cmds if "ps --format" in c]
+        self.assertEqual(len(ps_cmds), 2)
+        self.assertTrue(all("docker ps --format '{{.Names}} {{.Image}}'" in c for c in ps_cmds))
+        self.assertFalse(any("xargs docker inspect" in c for c in cmds))
+
+    def test_remote_with_podman_engine_uses_podman_commands(self):
+        target = DeployTarget(host="1.2.3.4", user="root", path="/srv/app", engine="podman")
+        flags = "CD_ENGINE_PODMAN=1\nCD_COMPOSE_PODMAN=1"
+        result, cmds = self._run_remote(target, self._remote_handler, flags)
+        self.assertEqual(result.status, "ok", result.output)
+        normalized = "\n".join(" ".join(c.split()) for c in cmds)
+        self.assertIn("podman image inspect", normalized)
+        self.assertIn("podman compose pull", normalized)
+        self.assertIn("podman compose up", normalized)
+        self.assertIn("podman ps --format '{{.Names}} {{.Image}}'", normalized)
+        self.assertNotIn("xargs docker inspect", normalized)
+        self.assertFalse(any("docker image inspect" in c for c in cmds[1:]))
+
+    def test_remote_with_both_engines_requires_explicit_type(self):
+        target = DeployTarget(host="1.2.3.4", user="root", path="/srv/app")
+        flags = "CD_ENGINE_DOCKER=1\nCD_ENGINE_PODMAN=1\nCD_COMPOSE_V1=1\nCD_COMPOSE_PODMAN=1"
+        result, cmds = self._run_remote(target, self._remote_handler, flags)
+        self.assertEqual(result.status, "failed")
+        self.assertIn("明确指定", result.output)
+        self.assertEqual(len(cmds), 1)
+
+    def test_remote_podman_compose_binary_login_uses_authfile(self):
+        target = DeployTarget(host="1.2.3.4", user="root", path="/srv/app", engine="podman")
+        flags = "CD_ENGINE_PODMAN=1\nCD_COMPOSE_PODMAN_BIN=1"
+        with (
+            patch("backend.config.settings.registry_user", "ci-user"),
+            patch("backend.config.settings.registry_password", "ci-pass"),
+        ):
+            result, cmds = self._run_remote(target, self._remote_handler, flags, registry="hub.example.com")
+        self.assertEqual(result.status, "ok", result.output)
+        login = [c for c in cmds if "login" in c]
+        self.assertEqual(len(login), 1)
+        self.assertIn("podman login", login[0])
+        self.assertIn("--authfile $HOME/.config/containers/auth.json", login[0])
+        self.assertIn("podman-compose pull", " ".join(" ".join(c.split()) for c in cmds))
 
 
 # ─────────────────────────────────────────────────────────────
@@ -514,7 +601,7 @@ class TestTagValidation(unittest.TestCase):
                 return ("EXISTS" if state["exists"] >= 2 else "NOT_FOUND", "", 0)
             if "RepoDigests" in cmd or "RepoTags" in cmd:
                 return ("", "", 0)
-            if "xargs docker inspect" in cmd or "docker ps " in cmd:
+            if "docker ps --format" in cmd:
                 state["ps"] += 1
                 return ("", "", 0) if state["ps"] == 1 else (f"{project_short} {image_name}:{tag}", "", 0)
             return ("", "", 0)
