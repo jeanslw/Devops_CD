@@ -12,6 +12,7 @@
   - The Docker quick-deploy option and the Compose page both list Docker and Podman servers and route them to Compose deployment.
   - Compose commands follow the selected engine instead of always using Docker commands.
   - The container deployment menu and route title use the engine-neutral "Deploy to Container" wording.
+  - Deployment documentation defines the Podman 4.7.0+ / Docker Compose v2.2.0+ baseline and the stable `podman-compose` v1.6.0 startup-gate limitation.
 - **Fixed**
   - Hosts with both Docker and Podman no longer get an automatically chosen type; the form requires a manual selection.
   - Podman hosts no longer run Docker-only Compose commands when deploying or stopping services.
