@@ -89,7 +89,7 @@ const detailLoading = ref(false)
 const detailError = ref('')
 const detail = ref(null)
 
-const TYPE_LABELS = { k8s: '☸️ K8S', docker: '🐳 Docker', ssh: '🖥️ Linux' }
+const TYPE_LABELS = { k8s: '☸️ K8S', docker: '🐳 Docker', podman: '🐳 Podman', ssh: '🖥️ Linux' }
 const PROBE_CONCURRENCY = 4
 
 const memColor = computed(() => {

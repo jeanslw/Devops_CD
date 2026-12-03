@@ -4,6 +4,7 @@ import asyncio
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -199,6 +200,29 @@ class TestTemplateHandling(NotificationTestCase):
 
 
 class TestWebhookReceive(NotificationTestCase):
+    def test_database_work_runs_off_event_loop_thread(self):
+        wid = self._add_webhook()
+        event_loop_thread = threading.get_ident()
+        worker_threads = []
+
+        def find_webhook(conn, token):
+            worker_threads.append(threading.get_ident())
+            return {"id": wid}
+
+        def store_event(db, webhook_id, payload):
+            worker_threads.append(threading.get_ident())
+
+        with (
+            patch.object(webhooks_router, "_find_enabled_webhook_by_token", side_effect=find_webhook),
+            patch.object(webhooks_router, "_store_and_forward_event", side_effect=store_event),
+        ):
+            req = _FakeRequest(chunks=(b'{"project":"demo"}',))
+            result = asyncio.run(receive_webhook("tok", req, self.db))
+
+        self.assertTrue(result["success"])
+        self.assertEqual(len(worker_threads), 2)
+        self.assertTrue(all(thread_id != event_loop_thread for thread_id in worker_threads))
+
     def test_content_length_rejected_before_stream(self):
         wid = self._add_webhook()
         with patch.object(webhooks_router, "_find_enabled_webhook_by_token", return_value={"id": wid}):

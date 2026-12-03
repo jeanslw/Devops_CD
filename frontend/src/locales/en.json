@@ -121,7 +121,7 @@
     "ciBuildManage": "🔧 Build Management",
     "deployMgmt": "🚀 Deploy Management",
     "sshDeploy": "🖥️ Deploy to SSH",
-    "dockerDeploy": "🐳 Deploy to Docker",
+    "dockerDeploy": "🐳 Deploy to Container",
     "k8sDeploy": "☸️ Deploy to K8S",
     "servers": "🖥️ Server Management",
     "webShell": "🖥️ Web Shell",
@@ -157,6 +157,7 @@
     "deployTo": "Deploy to...",
     "ssh": "SSH",
     "docker": "Docker",
+    "podman": "Podman",
     "k8s": "K8S",
     "selectTarget": "Select target"
   },
@@ -218,6 +219,12 @@
     "newTagPlaceholder": "Enter new tag (Enter to add)",
     "addTag": "Add",
     "fillNameAndHost": "Please fill in name and host",
+    "typeRequired": "Please select a server type",
+    "detectContainer": "Detect Container Type",
+    "detecting": "Detecting...",
+    "detectedType": "Container type set to {type}.",
+    "detectMultiple": "Both Docker and Podman are available ({engines}). Please select the type manually.",
+    "detectNone": "No Docker or Podman engine was detected.",
     "updated": "Updated",
     "added": "Added",
     "deleted": "Deleted",
@@ -236,7 +243,8 @@
       "name": "Name",
       "hostPort": "IP:Port",
       "user": "User",
-      "type": "Type"
+      "type": "Type",
+      "typePlaceholder": "Select type"
     }
   },
   "deploy": {
@@ -301,7 +309,8 @@
     "commandsPlaceholder": "docker pull {image}\ndocker stop {project}\ndocker run -d --name {project} {image}"
   },
   "dockerDeploy": {
-    "title": "Docker Deployment",
+    "title": "Docker / Podman Deployment",
+    "serverHint": "Docker and Podman servers are listed; Compose runs with the target engine's Compose provider.",
     "composeRemote": "docker-compose.yml",
     "customCommand": "Custom Command",
     "appPath": "App Path",
@@ -577,6 +586,8 @@
     "prometheus": "Prometheus",
     "dockerStats": "Docker Stats",
     "dockerUnavailable": "Docker unavailable",
+    "podmanStats": "Podman Stats",
+    "podmanUnavailable": "Podman unavailable",
     "seeSystemResources": "See System Resources",
     "fetchFailed": "Fetch failed"
   },

@@ -84,8 +84,7 @@ class Settings(BaseSettings):
     ssh_keepalive: int = 30
     ssh_auto_trust: bool = False
 
-    # ── Docker 部署(可选)──
-    container_restart_policy: str = "always"
+    # ── 容器部署(可选)──
     registry_insecure_auto: bool = False
 
     # ── 部署重试(可选)──

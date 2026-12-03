@@ -79,6 +79,8 @@ volumes:
 ```
 且 `.env` 中 `DB_PATH=/shared_data/data.db`
 
+CD 使用独立 SQLite 文件时，随仓库提供的 `docker-compose.yml` 已挂载可写的 `cd_data:/data` 卷：设置 `DB_PATH=/data/data.db` 并取消 SQLite `environment` 段注释即可。
+
 ### Q: 生产环境用 SQLite 还是 MySQL？
 
 推荐 MySQL。SQLite 在 CD 和 PHP API 同时写入时会遇到锁争用问题。
@@ -106,11 +108,24 @@ volumes:
 1. CD 的默认行为（部署前自动检测，部署日志会写明）：读目标机 `/etc/docker/daemon.json`（含 `daemon.json.d/*.json`），检查该 `host[:port]` 是否已在 `insecure-registries` 中（支持 `host` / `host:port` / CIDR 条目，与 dockerd 匹配语义一致）；**未放行即中止部署**并输出可复制的修复命令，且**不回退 Docker Hub**（避免把同名公共镜像当成自己的镜像部署上线）。
 2. 按输出指引在**目标机**执行（需 root）：备份并合并 `insecure-registries` → `systemctl reload docker`（不生效则 `restart docker`，会重启该机容器）→ `docker pull <registry>/<repo>:<tag>` 复验。
 3. 想让 CD 自动完成第 2 步：置 `REGISTRY_INSECURE_AUTO=true`（默认 `false`：只检测、不改目标机任何文件）。
-4. 更推荐：给仓库加 TLS，把 Glue 契约的 `registry_url` 改为 `https://...`，CD 侧无需任何配置。
+4. 若仓库支持 TLS，可将 Glue 契约的 `registry_url` 改为 `https://...`，此时无需配置明文 HTTP 仓库放行。
 5. `.env` 里写入的镜像名保持**不带 scheme** 的 `host[:port]/repo:tag`；带 `http://` 会被 docker 判为 `invalid reference format`。
 6. 旧开关 `REGISTRY_VERIFY_SSL`（原 `HARBOR_VERIFY_SSL`）**已废弃、无任何消费者**：它只能作用于 CD 进程自身的 TLS 校验，管不到目标机 dockerd 的拉取，设置它没有任何效果。
 
-K8S 系列部署（ArgoCD / FluxCD / 原生 K8s）的镜像拉取由**节点 kubelet / containerd** 完成，明文仓库需在节点 containerd 的 `certs.d` / insecure 配置中放行，CD 不介入（本文档的自动检测与自动修复仅覆盖 CD 自己执行 `docker pull` 的 compose 远程部署）。
+K8S 系列部署（ArgoCD / FluxCD / 原生 K8s）的镜像拉取由**节点 kubelet / containerd** 完成，明文仓库需在节点 containerd 的 `certs.d` / insecure 配置中放行，CD 不介入（自动检测与自动修复仅覆盖 CD 调用所选 Compose 提供者执行 `pull` 的 Compose 部署）。
+
+**Podman 服务器**则在 `registries.conf` 中放行，而不是 Docker 的 `daemon.json`：
+
+```toml
+[[registry]]
+prefix = "reg.example.com:5000"
+location = "reg.example.com:5000"
+insecure = true
+```
+
+- 系统级配置：`/etc/containers/registries.conf`；rootless / 用户级配置：SSH 用户的 `~/.config/containers/registries.conf`。
+- `REGISTRY_INSECURE_AUTO=true` 时 CD 会备份并追加上述块到用户级文件，无需重启服务；此类仓库的登录与 manifest 查询还会带 `--tls-verify=false`。
+- Podman 凭据在 `$HOME/.config/containers/auth.json`（登录用 `--authfile`，Compose 拉取用 `REGISTRY_AUTH_FILE`），SSH 用户需对该文件有写权限。
 
 ### Q: 同步很慢？
 
@@ -156,6 +171,10 @@ kubectl get deployment metrics-server -n kube-system
 ---
 
 ## 部署
+
+### Q: 目标机同时装了 Docker 和 Podman，实际用哪个？
+
+新增服务器没有默认类型。在服务器表单点「探测容器类型」：只探测到一种引擎时自动填入；两种都存在时需手动选择 `docker` 或 `podman`。两类服务器都出现在 Compose 部署页，所选引擎决定 Compose 提供者：Docker 用 `docker-compose` / `docker compose`，Podman 用 `podman compose` / `podman-compose`。Rootless Podman 以 SSH 用户身份运行，适用该用户的 `registries.conf` / `auth.json` 以及非特权端口限制。
 
 ### Q: Docker Compose 部署失败，提示 image pull 失败？
 

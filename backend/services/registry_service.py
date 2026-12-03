@@ -374,6 +374,8 @@ class RegistryService:
 
     def get_artifacts(self, repo_id: int, page: int = 1, page_size: int = 20) -> dict:
         """获取指定仓库的 artifact/tag 列表(分页)"""
+        page = max(1, page)
+        page_size = min(max(1, page_size), 100)
         with self._db.conn() as conn:
             total = conn.execute(
                 "SELECT COUNT(*) as cnt FROM cd_registry_artifacts WHERE repo_id=?", (repo_id,)

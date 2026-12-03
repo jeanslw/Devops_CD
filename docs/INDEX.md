@@ -8,6 +8,12 @@
 | Changelog | [CHANGELOG.md](CHANGELOG.md) | [CHANGELOG_ZH.md](CHANGELOG_ZH.md) |
 | Architecture | [ARCHITECTURE.md](ARCHITECTURE.md) | [ARCHITECTURE_ZH.md](ARCHITECTURE_ZH.md) |
 
+## Container Engines / 容器引擎
+
+Docker and Podman servers share the Compose deployment flow. Server types, Compose providers, private-registry configuration, authfile and rootless notes are in the "Container Engines (Docker / Podman)" section of the Administrator Manual.
+
+Docker 与 Podman 服务器共用 Compose 部署流程；服务器类型、Compose 提供者、私有仓库配置、authfile 与 rootless 注意事项见管理员手册「容器引擎（Docker / Podman）」一节。
+
 ## Versioning / 版本管理
 
 ### 版本格式 Version Format

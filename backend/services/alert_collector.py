@@ -4,7 +4,7 @@ import logging
 from contextlib import suppress
 
 from backend.config import settings
-from backend.deployers.base import ssh_connect
+from backend.deployers.base import detect_container_cli, ssh_connect
 from backend.routers.custom_monitors import parse_output
 from backend.services.monitor_utils import _make_target, _ssh_cmd, _ssh_test
 
@@ -26,9 +26,8 @@ def collect_alert_metrics(db, rule: dict, server: dict) -> list[dict]:
 
     try:
         if resource_type in ("cpu", "memory", "disk"):
-            info = _ssh_test(ssh)
+            info = _ssh_test(ssh, target.engine)
             if resource_type == "cpu":
-                # 从 /proc/loadavg 取 1min 负载,除以核数算百分比
                 load_str = info.get("load", "")
                 cores_str = info.get("cpu_cores", "1")
                 try:
@@ -58,10 +57,14 @@ def collect_alert_metrics(db, rule: dict, server: dict) -> list[dict]:
                     results.append({"name": "", "value": disk_pct, "resource": "disk"})
 
         elif resource_type.startswith("docker_"):
-            # 采集 docker stats
+            try:
+                cli = detect_container_cli(ssh, target.engine)
+            except RuntimeError as e:
+                logger.warning(f"Alert: container engine unavailable on {server['host']}: {e}")
+                return results
             stats_out = _ssh_cmd(
                 ssh,
-                "docker stats --no-stream --format '{{.Name}}|{{.CPUPerc}}|{{.MemPerc}}' 2>/dev/null",
+                cli + " stats --no-stream --format '{{.Name}}|{{.CPUPerc}}|{{.MemPerc}}' 2>/dev/null",
             )
             if stats_out:
                 for line in stats_out.strip().split("\n"):
@@ -86,7 +89,6 @@ def collect_alert_metrics(db, rule: dict, server: dict) -> list[dict]:
                         )
 
         elif resource_type.startswith("pod_"):
-            # 采集 k8s pods
             top_out = _ssh_cmd(
                 ssh,
                 "kubectl top pods --all-namespaces --no-headers 2>/dev/null",
@@ -101,11 +103,9 @@ def collect_alert_metrics(db, rule: dict, server: dict) -> list[dict]:
                     mem_str = parts[3].rstrip("Mi")
                     try:
                         cpu_val = float(cpu_str)
-                        mem_val = float(mem_str)  # in Mi
+                        mem_val = float(mem_str)
                     except ValueError:
                         continue
-                    # k8s top 显示的是绝对值,需要和 request/limit 对比
-                    # 简化:cpu 按 mCore 判断 > threshold*10(100m=10% 1core),内存按 node 32Gi 估算
                     if resource_type == "pod_cpu":
                         if cpu_val > threshold * 10:
                             results.append(

@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends
 from backend.auth import get_db, require_perm
 from backend.config import settings
 from backend.database import Database
-from backend.deployers.base import _ssh_cmd, ssh_connect
+from backend.deployers.base import _ssh_cmd, detect_container_cli, ssh_connect
 from backend.exceptions import NotFoundError, ServiceUnavailableError, ValidationError
 from backend.services.monitor_utils import (
     _cache_get,
@@ -39,14 +39,26 @@ def _guess_monitor_type(srv) -> str:
     srv_type = (srv.get("type") or "").lower()
     if srv_type in ("k8s", "argocd", "fluxcd"):
         return "k8s"
-    if srv_type == "docker":
-        return "docker"
+    if srv_type in ("docker", "podman"):
+        return srv_type
     if srv_type == "ssh":
         return "ssh"
     tags = [t.strip().lower() for t in (srv.get("tags") or "").split(",") if t.strip()]
     if any(t in ("k8s", "kubernetes") for t in tags):
         return "k8s"
-    return "docker" if "docker" in tags else "ssh"
+    if "docker" in tags:
+        return "docker"
+    if "podman" in tags:
+        return "podman"
+    return "ssh"
+
+
+def _container_preferred(srv) -> str:
+    """按服务器 type 返回容器引擎优先值,ssh 返回空值"""
+    srv_type = (srv.get("type") or "").lower()
+    if srv_type in ("docker", "podman"):
+        return srv_type
+    return ""
 
 
 @router.get("/servers")
@@ -54,10 +66,7 @@ def list_monitor_servers(
     db: Database = Depends(get_db),
     _user: dict = Depends(require_perm("cd.resource-monitor")),
 ):
-    """返回所有服务器的监控状态(按类型区分):只读库 + 合并已缓存的单台探测结果.
-
-    未探测过的服务器状态为 "unknown",由前端并行调 /servers/{id}/probe 逐台回填.
-    """
+    """返回所有服务器的监控状态(按类型区分),合并已缓存的单台探测结果"""
     if not settings.monitoring_enabled:
         return {"enabled": False, "servers": []}
 
@@ -85,10 +94,7 @@ def probe_monitor_server(
     db: Database = Depends(get_db),
     _user: dict = Depends(require_perm("cd.resource-monitor")),
 ):
-    """探测单台服务器的监控能力(SSH),结果缓存 monitor_cache_servers 秒.
-
-    失败也返回 200 + status=error:单台不可达不该让整页报错,前端按行显示.
-    """
+    """探测单台服务器的监控能力(SSH),结果缓存 monitor_cache_servers 秒;失败返回 status=error"""
     if not settings.monitoring_enabled:
         raise ValidationError("监控功能未启用", error_key="errors.monitoring_disabled")
 
@@ -123,14 +129,12 @@ def _probe_server(srv) -> dict:
         monitor_type = entry["monitor_type"]
 
         if monitor_type == "k8s":
-            # 检测 Prometheus
             prom_out = _ssh_cmd(
                 ssh,
                 "kubectl get pods -A --no-headers 2>/dev/null | grep -i prometheus | grep -i running | head -1",
             )
             entry["has_prometheus"] = bool(prom_out)
 
-            # 检测 metrics-server
             ms_out = _ssh_cmd(
                 ssh,
                 "kubectl top nodes --no-headers 2>/dev/null | head -1",
@@ -142,11 +146,14 @@ def _probe_server(srv) -> dict:
             else:
                 entry["status"] = "available"
 
-        elif monitor_type == "docker":
+        elif monitor_type in ("docker", "podman"):
+            cli = detect_container_cli(ssh, _container_preferred(srv))
+            entry["monitor_type"] = cli
+            engine_name = "Docker" if cli == "docker" else "Podman"
             entry["status"] = "available"
-            if not _ssh_cmd(ssh, "docker ps --format 'ok' 2>/dev/null | head -1"):
+            if not _ssh_cmd(ssh, cli + " ps --format 'ok' 2>/dev/null | head -1"):
                 entry["status"] = "unavailable"
-                entry["hint"] = "Docker 不可用或权限不足"
+                entry["hint"] = f"{engine_name} 不可用或权限不足"
 
         else:
             entry["status"] = "available"
@@ -380,7 +387,7 @@ def get_pod_detail(
             ssh.close()
 
 
-# ── Docker ──
+# ── 容器 ──
 
 
 @router.get("/docker/{server_id}")
@@ -389,7 +396,7 @@ def get_docker_containers(
     db: Database = Depends(get_db),
     _user: dict = Depends(require_perm("cd.monitor.app")),
 ):
-    """获取 Docker 服务器容器资源占用(仅容器,系统资源走 /system)"""
+    """获取 Docker/Podman 服务器容器资源占用(仅容器,系统资源走 /system)"""
     if not settings.monitoring_enabled:
         raise ValidationError("监控功能未启用", error_key="errors.monitoring_disabled")
 
@@ -408,9 +415,11 @@ def get_docker_containers(
         target = _make_target(srv)
         ssh = ssh_connect(target, settings.ssh_timeout)
 
+        cli = detect_container_cli(ssh, _container_preferred(srv))
         stats_out = _ssh_cmd(
             ssh,
-            "docker stats --no-stream --format '{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.MemPerc}}|{{.NetIO}}|{{.BlockIO}}' 2>/dev/null",
+            cli
+            + " stats --no-stream --format '{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.MemPerc}}|{{.NetIO}}|{{.BlockIO}}' 2>/dev/null",
         )
         containers = []
         if stats_out:
@@ -430,7 +439,7 @@ def get_docker_containers(
 
         resp = {
             "success": True,
-            "monitor_type": "docker",
+            "monitor_type": cli,
             "containers": containers,
         }
         _cache_set(cache_key, resp)
@@ -442,7 +451,7 @@ def get_docker_containers(
             ssh.close()
 
 
-# ── 系统资源(通用:K8S / Docker / SSH 都可用)──
+# ── 系统资源 ──
 
 
 @router.get("/system/{server_id}")
@@ -451,7 +460,7 @@ def get_system_info(
     db: Database = Depends(get_db),
     _user: dict = Depends(require_perm("cd.monitor.system")),
 ):
-    """获取服务器系统资源:CPU,内存,磁盘,负载,进程 Top5(所有类型通用)"""
+    """获取服务器系统资源:CPU,内存,磁盘,负载,进程 Top5"""
     if not settings.monitoring_enabled:
         raise ValidationError("监控功能未启用", error_key="errors.monitoring_disabled")
 
@@ -469,7 +478,7 @@ def get_system_info(
     try:
         target = _make_target(srv)
         ssh = ssh_connect(target, settings.ssh_timeout)
-        info = _ssh_test(ssh)
+        info = _ssh_test(ssh, target.engine)
 
         top_out = _ssh_cmd(
             ssh,

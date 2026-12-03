@@ -4,7 +4,7 @@
 
 ## 1. 系统概述
 
-Devops-Glue CD 是持续部署服务，与 [Devops-Glue API](https://github.com/jeanslw/Devops-Glue.git) 配套使用，将 Harbor 镜像部署到 Docker 或 Kubernetes 集群。通过一个统一面板完成项目选择、Tag 确认、部署执行、日志查看和通知推送。
+Devops-Glue CD 是持续部署服务，与 [Devops-Glue API](https://github.com/jeanslw/Devops-Glue.git) 配套使用，将 Harbor 镜像部署到 Docker、Podman 或 Kubernetes 集群。通过一个统一面板完成项目选择、Tag 确认、部署执行、日志查看和通知推送。
 
 ```
 CI (Jenkins / GitLab CI / Custom_Push)
@@ -24,17 +24,17 @@ CD Panel (本项目)
 
 | 模块 | 功能 |
 |------|------|
-| 项目部署 | 选择 CI 项目 → 选择 Tag → 选择部署模式 → 一键部署 |
-| 部署模式 | SSH 命令、Ansible、Docker Compose、K8s kubectl/Helm/ArgoCD/FluxCD |
+| 项目部署 | 选择 CI 项目 → 选择 Tag → 选择部署模式 → 执行部署 |
+| 部署模式 | SSH 命令、Ansible、Docker/Podman 上的 Compose、K8s kubectl/Helm/ArgoCD/FluxCD |
 | CI 构建管理 | 通过 HTTP 代理 CI API 触发 Jenkins/GitLab CI 构建、查看构建历史和构建日志 |
 | Webhook 接收/转发 | 接收 CI 构建完成等事件，自动转发到钉钉/企微/自定义机器人，支持事件历史分页浏览 |
-| 资源监控 | CPU、内存、磁盘、Docker 容器、K8s 节点/Pod 实时监控 |
-| 自定义监控 | 通过 SSH 执行自定义命令，CSV/KV/JSON 多格式解析，监控任意指标 |
+| 资源监控 | CPU、内存、磁盘、Docker/Podman 容器、K8s 节点/Pod 状态监控 |
+| 自定义监控 | 通过 SSH 执行自定义命令，将 CSV/KV/JSON 输出解析为自定义指标 |
 | 告警通知 | 资源阈值告警，钉钉/企微/自定义 Webhook 推送 |
 | 部署审批 | 按项目配置审批规则，命中即生成审批单排队：批准/驳回/撤回、定时发布、红点提醒，申请人凭单执行（SSE 实时日志）|
 | Web Shell | 浏览器内 SSH 终端，支持 SFTP 文件上传 |
-| 制品仓库 | Harbor 镜像浏览、漏洞扫描、Tag 安全删除 |
-| 服务器管理 | 服务器增删改查，Tag 标签分组，SSH/Docker/K8s 三种类型 |
+| 制品仓库 | Harbor 镜像浏览、漏洞扫描、Tag 删除 |
+| 服务器管理 | 服务器增删改查，Tag 标签分组，SSH/Docker/Podman/K8s 类型；容器类型可探测主机自动识别 |
 
 ## 3. 部署模式
 
@@ -42,8 +42,8 @@ CD Panel (本项目)
 |----------|------|------|
 | SSH 单机 | 自定义命令 | Shell 脚本，支持 `{image}` `{tag}` `{project}` 占位符 |
 | SSH 单机 | Ansible Playbook | `ansible-playbook -e image={image} -e tag={tag}` |
-| Docker Compose | 远程 YAML | 更新远程 `.env` 中的 `IMAGE`/`TAG` → `cd {path} && docker compose up -d` |
-| Docker Compose | 在线编写 | SFTP 上传 compose YAML → 自动建目录 → 启动 |
+| Compose（Docker / Podman） | 远程 YAML | 更新远程 `.env` 中的 `IMAGE`/`TAG` → 执行 Compose up（`docker-compose` / `docker compose` / `podman compose` / `podman-compose`） |
+| Compose（Docker / Podman） | 在线编写 | SFTP 上传 compose YAML → 自动建目录 → 启动 |
 | K8s kubectl | SSH | 默认 `kubectl set image`；YAML `apply` 为高级模式 |
 | K8s Helm | SSH kubectl | `helm upgrade --install` + 版本验证 |
 | K8s Argo CD | REST API | PATCH image → sync → 轮询 Healthy |
@@ -68,7 +68,7 @@ CD Panel (本项目)
 1. 进入「⚙️ 自定义资源」页面
 2. 填写**资源名称**、**监控命令**、选择**输出格式**
 3. 添加**指标**：指定字段名（field_key）、指标名、单位
-4. 选择**目标服务器**（SSH 或 Docker 类型）
+4. 选择**目标服务器**（SSH、Docker 或 Podman 类型）
 5. 点击「🧪 测试」验证解析结果
 
 ### 4.2 使用示例
@@ -107,14 +107,14 @@ ps aux | wc -l
 
 ## 5. 告警规则
 
-支持对系统资源、Docker 容器、K8s Pod、自定义监控指标设置阈值告警。
+支持对系统资源、Docker/Podman 容器、K8s Pod、自定义监控指标设置阈值告警。
 
 | 资源类型 | 说明 |
 |----------|------|
 | CPU | 1 分钟负载 / 核数 |
 | 内存 | 已用百分比 |
 | 磁盘 | 根分区使用率 |
-| Docker CPU/内存 | 单个容器资源使用 |
+| Docker/Podman CPU/内存 | 单个容器资源使用 |
 | Pod CPU/内存 | K8s Pod 资源使用 |
 | 进程 CPU/内存 | Top 进程监控 |
 | 自定义 | 自定义监控指标（选择监控项和指标） |
@@ -144,7 +144,7 @@ ps aux | wc -l
 
 ## 7. Webhook 接收与事件转发
 
-「通知接入」菜单用于创建安全的公开接收端点，供 Jenkins/GitLab CI 等外部系统 POST 构建完成等事件到 CD，并可选择自动转发到通知机器人。
+「通知接入」菜单用于创建通过 URL token 鉴权的公开接收端点，供 Jenkins/GitLab CI 等外部系统 POST 构建完成等事件到 CD，并可选择自动转发到通知机器人。
 
 ### 7.1 概念说明
 
@@ -250,6 +250,7 @@ cd_service/
 | DELETE | `/api/servers/{id}` | 🔑 | 删除服务器 |
 | GET | `/api/servers/status` | ✅ | 服务器连通状态 |
 | POST | `/api/servers/test-connection` | 🔑 | 保存前测试 SSH 连接 |
+| POST | `/api/servers/detect-container` | 🔑 | 探测目标机 Docker/Podman 引擎（`cd.server-manage`） |
 | POST | `/api/servers/{id}/trust` | 🔑 | 信任变更后的 SSH 主机密钥 |
 | **部署与回滚（SSH / Compose）** | | | |
 | POST | `/api/deploy` | 🔑 | 部署（`cd.deploy-manage`；命中审批规则时返回 `pending` + `approval_id`；`scheduled_at` 定时发布） |
@@ -293,7 +294,7 @@ cd_service/
 | GET | `/api/monitor/nodes/{id}` | 🔑 | K8s 节点指标（`cd.monitor.app`） |
 | GET | `/api/monitor/pods/{id}` | 🔑 | K8s Pod 指标 |
 | GET | `/api/monitor/pod-detail/{id}` | 🔑 | 单 Pod 详情（容器、重启次数、所在节点） |
-| GET | `/api/monitor/docker/{id}` | 🔑 | Docker 容器指标 |
+| GET | `/api/monitor/docker/{id}` | 🔑 | Docker/Podman 容器指标 |
 | **自定义监控** | | | |
 | GET | `/api/custom-monitors` | ✅ | 自定义监控列表 |
 | POST | `/api/custom-monitors` | 🔑 | 创建自定义监控（`cd.server-manage`） |

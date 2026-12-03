@@ -56,11 +56,16 @@
       <input v-model="form.name" :placeholder="$t('servers.form.name')">
       <input v-model="form.hostPort" :placeholder="$t('servers.form.hostPort')">
       <input v-model="form.user">
-      <select v-model="form.type">
-        <option value="ssh">SSH</option>
-        <option value="docker">Docker</option>
-        <option value="k8s">K8s</option>
-      </select>
+      <div style="display:flex;gap:8px;align-items:center">
+        <select v-model="form.type" style="flex:1">
+          <option value="" disabled>{{ $t('servers.form.typePlaceholder') }}</option>
+          <option value="ssh">SSH</option>
+          <option value="docker">Docker</option>
+          <option value="podman">Podman</option>
+          <option value="k8s">K8s</option>
+        </select>
+        <button class="btn btn-sm" @click="detectContainer" :disabled="detecting">{{ detecting ? $t('servers.detecting') : $t('servers.detectContainer') }}</button>
+      </div>
     </div>
     <div style="margin-bottom:12px">
       <label style="margin-bottom:4px;display:block">{{ $t('servers.sshAuth') }}</label>
@@ -112,11 +117,12 @@ const refreshing = ref(false)
 const filter = ref('')
 const showFormCard = ref(false)
 const editId = ref('')
-const form = reactive({ name: '', hostPort: '', user: 'root', type: 'ssh', auth_type: 'password', password: '', ssh_key: '', tags: [] })
+const form = reactive({ name: '', hostPort: '', user: 'root', type: '', auth_type: 'password', password: '', ssh_key: '', tags: [] })
 const tagInput = ref('')
 const existingTags = ref([])
 const customTags = reactive([])
 const testing = ref(false)
+const detecting = ref(false)
 
 const filteredServers = computed(() => {
   if (!filter.value) return servers.value
@@ -165,7 +171,7 @@ async function loadTags() {
 
 function showForm() {
   editId.value = ''
-  Object.assign(form, { name: '', hostPort: '', user: 'root', type: 'ssh', auth_type: 'password', password: '', ssh_key: '', tags: [] })
+  Object.assign(form, { name: '', hostPort: '', user: 'root', type: '', auth_type: 'password', password: '', ssh_key: '', tags: [] })
   customTags.splice(0, customTags.length)
   tagInput.value = ''
   showFormCard.value = true
@@ -176,19 +182,23 @@ function cancelForm() {
   editId.value = ''
 }
 
+function formBody() {
+  const h = form.hostPort.trim()
+  const hostParts = h.split(':')
+  return {
+    name: form.name.trim(), host: hostParts[0], port: parseInt(hostParts[1] || '22'), user: form.user.trim() || 'root',
+    auth_type: form.auth_type, password: form.auth_type === 'password' ? form.password : '',
+    ssh_key: form.auth_type === 'key' ? form.ssh_key.trim() : '',
+    tags: form.tags.join(','), type: form.type || 'ssh'
+  }
+}
+
 async function save() {
   const n = form.name.trim()
   const h = form.hostPort.trim()
   if (!n || !h) return toast(t('servers.fillNameAndHost'), false)
-  const hostParts = h.split(':')
-  const host = hostParts[0]
-  const port = parseInt(hostParts[1] || '22')
-  const body = {
-    name: n, host, port, user: form.user.trim() || 'root',
-    auth_type: form.auth_type, password: form.auth_type === 'password' ? form.password : '',
-    ssh_key: form.auth_type === 'key' ? form.ssh_key.trim() : '',
-    tags: form.tags.join(','), type: form.type
-  }
+  if (!form.type) return toast(t('servers.typeRequired'), false)
+  const body = formBody()
   const isEdit = !!editId.value
   const url = isEdit ? `/api/servers/${editId.value}` : '/api/servers'
   const method = isEdit ? 'PUT' : 'POST'
@@ -215,7 +225,7 @@ async function edit(s) {
   form.name = s.name
   form.hostPort = s.host + ':' + s.port
   form.user = s.user
-  form.type = s.type || 'ssh'
+  form.type = s.type || ''
   form.auth_type = s.auth_type || 'password'
   form.password = s.password || ''
   form.ssh_key = s.ssh_key || ''
@@ -240,19 +250,42 @@ async function del(id) {
   loadData()
 }
 
+async function detectContainer() {
+  const n = form.name.trim()
+  const h = form.hostPort.trim()
+  if (!n || !h) return toast(t('servers.fillNameAndHost'), false)
+  detecting.value = true
+  try {
+    const sid = encodeURIComponent(editId.value || 0)
+    const r = await fetch(`/api/servers/detect-container?trust=false&sid=${sid}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...auth.A() },
+      body: JSON.stringify(formBody())
+    })
+    if (auth.handle401(r)) return
+    const d = await r.json()
+    if (!d.success) return toast(d.message || t('common.failed'), false)
+    const engines = Array.isArray(d.data?.engines) ? d.data.engines : []
+    if (engines.length === 1) {
+      form.type = engines[0]
+      toast(t('servers.detectedType', { type: engines[0] }), true)
+    } else if (engines.length > 1) {
+      toast(t('servers.detectMultiple', { engines: engines.join(', ') }), false)
+    } else {
+      toast(t('servers.detectNone'), false)
+    }
+  } catch (e) {
+    toast(String(e), false)
+  } finally {
+    detecting.value = false
+  }
+}
+
 async function testConnection(trust = false) {
   const n = form.name.trim()
   const h = form.hostPort.trim()
   if (!n || !h) return toast(t('servers.fillNameAndHost'), false)
-  const hostParts = h.split(':')
-  const host = hostParts[0]
-  const port = parseInt(hostParts[1] || '22')
-  const body = {
-    name: n, host, port, user: form.user.trim() || 'root',
-    auth_type: form.auth_type, password: form.auth_type === 'password' ? form.password : '',
-    ssh_key: form.auth_type === 'key' ? form.ssh_key.trim() : '',
-    tags: form.tags.join(','), type: form.type
-  }
+  const body = formBody()
   testing.value = true
   try {
     const qs = []

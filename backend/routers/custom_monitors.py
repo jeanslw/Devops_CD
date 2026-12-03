@@ -91,20 +91,16 @@ def parse_output(raw: str, output_format: str, metrics: list[dict]) -> list[dict
     elif fmt == "json":
         return _parse_json(raw, metrics)
     else:
-        # auto: 回退到单值提取
         return _parse_auto(raw, metrics)
 
 
 def _parse_csv(raw: str, metrics: list[dict]) -> list[dict]:
-    """CSV/TSV/空白分隔 解析: 第一行表头, 后续每行是一条实体.
-    自动识别逗号/制表符/分号/竖线分隔(csv.Sniffer), 不识别时回退到空白拆分(处理 free -m 等变长空白输出).
-    """
+    """CSV/TSV/空白分隔解析: 第一行表头, 后续每行是一条实体, 自动识别分隔符, 失败时按空白拆分"""
     results: list[dict] = []
     text = raw.strip()
     if not text:
         return results
 
-    # 尝试用 Sniffer 探测分隔符
     delim = None
     with suppress(Exception):
         delim = csv.Sniffer().sniff(text[:4096], delimiters=",\t;|").delimiter
@@ -285,7 +281,7 @@ def _json_get(obj: dict, path: str):
 
 
 def _diagnose_parse(raw: str, metrics: list[dict]) -> dict | None:
-    """当解析结果为空时, 提取原始输出中的可用字段, 帮助用户排查配置问题"""
+    """解析结果为空时提取原始输出中的可用字段"""
     if not metrics or not raw.strip():
         return None
 
@@ -449,7 +445,7 @@ def test_monitor(
             else:
                 servers = []
         else:
-            servers = conn.execute("SELECT * FROM cd_servers WHERE type IN ('ssh','docker')").fetchall()
+            servers = conn.execute("SELECT * FROM cd_servers WHERE type IN ('ssh','docker','podman')").fetchall()
 
     results = []
     for server in servers:

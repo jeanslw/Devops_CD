@@ -44,7 +44,7 @@ const routes = [
     path: '/deploy/docker',
     name: 'DockerDeploy',
     component: () => import('@/views/DockerDeployView.vue'),
-    meta: { title: '部署到Docker' }
+    meta: { title: '部署到容器' }
   },
   {
     path: '/deploy/k8s',

@@ -158,6 +158,7 @@ def stop(
         user=srv["user"],
         password=password,
         ssh_key=ssh_key,
+        engine=srv["type"] if srv["type"] in ("docker", "podman") else "",
     )
     deployer = deployer_registry.create(req.deploy_type)
     if deployer is None:

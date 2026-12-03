@@ -182,7 +182,7 @@ def _check_one(db, rule: dict):
             placeholders = ",".join("?" for _ in ids)
             servers = conn.execute(f"SELECT * FROM cd_servers WHERE id IN ({placeholders})", ids).fetchall()  # nosec
         else:
-            servers = conn.execute("SELECT * FROM cd_servers WHERE type IN ('ssh','docker')").fetchall()
+            servers = conn.execute("SELECT * FROM cd_servers WHERE type IN ('ssh','docker','podman')").fetchall()
 
     bot = _get_bot(db, bot_id)
     if not bot:

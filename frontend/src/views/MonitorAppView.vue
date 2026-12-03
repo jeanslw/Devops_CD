@@ -79,8 +79,8 @@
         </div>
       </template>
 
-      <!-- Docker App Detail -->
-      <div v-if="detailServer && currentType === 'docker'" class="card">
+      <!-- Docker / Podman App Detail -->
+      <div v-if="detailServer && (currentType === 'docker' || currentType === 'podman')" class="card">
         <div v-if="dockerLoading" style="color:#888">{{ $t('monitor.loading') }}</div>
         <template v-else-if="dockerContainers.length">
           <h3 style="margin:0 0 8px 0">🐳 {{ $t('monitor.podTitle') }}</h3>
@@ -146,7 +146,7 @@ const detailServer = ref(0)
 const detailName = ref('')
 const currentType = ref('')
 
-const TYPE_LABELS = { k8s: '☸️ K8S', docker: '🐳 Docker', ssh: '🖥️ Linux' }
+const TYPE_LABELS = { k8s: '☸️ K8S', docker: '🐳 Docker', podman: '🐳 Podman', ssh: '🖥️ Linux' }
 const PROBE_CONCURRENCY = 4
 
 const nodesLoading = ref(false)
@@ -181,10 +181,12 @@ function capHtml(s) {
     if (s.status === 'error') return `<span style="color:#e57373;font-size:12px">${t('monitor.connectionFailed')}</span>`
     return `<span style="color:#e57373;font-size:12px">${t('monitor.noMonitorComps')}</span>`
   }
-  if (mt === 'docker') {
-    if (s.status === 'available') return `<span style="color:#81c784;font-size:12px">${t('monitor.dockerStats')}</span>`
+  if (mt === 'docker' || mt === 'podman') {
+    const stats = mt === 'podman' ? t('monitor.podmanStats') : t('monitor.dockerStats')
+    const unavailable = mt === 'podman' ? t('monitor.podmanUnavailable') : t('monitor.dockerUnavailable')
+    if (s.status === 'available') return `<span style="color:#81c784;font-size:12px">${stats}</span>`
     if (s.status === 'error') return `<span style="color:#e57373;font-size:12px">${t('monitor.connectionFailed')}</span>`
-    return `<span style="color:#e57373;font-size:12px">${t('monitor.dockerUnavailable')}</span>`
+    return `<span style="color:#e57373;font-size:12px">${unavailable}</span>`
   }
   return `<span style="color:#667;font-size:12px">${t('monitor.seeSystemResources')}</span>`
 }
@@ -273,7 +275,7 @@ function viewDetail(s) {
   if (currentType.value === 'k8s') {
     loadNodes(s.id)
     loadPodsData(s.id)
-  } else if (currentType.value === 'docker') {
+  } else if (currentType.value === 'docker' || currentType.value === 'podman') {
     loadDocker(s.id)
   }
 }

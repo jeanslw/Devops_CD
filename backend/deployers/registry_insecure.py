@@ -1,22 +1,8 @@
-"""明文 HTTP 镜像仓库的目标机 docker 放行处理(契约 registry_url 以 http:// 声明时).
+"""明文 HTTP 镜像仓库的目标机放行处理.
 
-为什么必须有这一步:
-    dockerd 对未列入 insecure-registries 的镜像仓库**只尝试 HTTPS**;而镜像引用与
-    docker login 的语法只接受 host[:port],scheme 无处安放,docker CLI 也没有 podman /
-    skopeo 的 --tls-verify=false 之类开关(客户端无法强制明文).因此「契约声明了 http://」
-    这件事只能落到目标机 dockerd 的配置上,否则拉取必然报
-    `server gave HTTP response to HTTPS client`(它在说 HTTPS,却收到了 HTTP 响应).
-
-两种处理方式(由 settings.registry_insecure_auto 决定):
-    - false(默认):只检测 + 给出可复制的修复命令,绝不写目标机文件;未放行即中止拉取
-      (避免继续落到 compose 4c 的 Docker Hub 静默换源,把同名公共镜像当作自己的镜像部署).
-    - true:备份并合并目标机 /etc/docker/daemon.json 的 insecure-registries,再 reload
-      (不生效 / 该单元无 ExecReload 时回退 restart)dockerd.注意 restart 会重启该机所有
-      容器(未开 live-restore 时),故默认关闭.
-
-本模块只服务于「CD 自己执行 docker pull 的部署器」(compose remote 模式).SSH 模式是纯透传
-(命令由用户模板给出,CD 不介入),K8S 的拉取由节点 kubelet / containerd 完成(对应
-containerd 的 certs.d 配置),都不在此模块覆盖范围内.
+模块提供 Docker 与 Podman 的目标机配置检测、指引生成与自动写入.
+ensure_insecure_registry 按 cli 参数选择对应引擎分支,返回 InsecureCheckResult(ok, auto_fixed, detail).
+is_plain_http_registry_error 识别两类引擎拉取输出中的明文 HTTP 仓库故障签名.
 """
 
 import ipaddress
@@ -41,11 +27,25 @@ _DUMP_CMD = (
     f'[ -f "$f" ] && {{ echo "{_DAEMON_MARKER}$f"; cat "$f" 2>/dev/null; }}; done; exit 0'
 )
 
-_PLAIN_HTTP_SIGNATURE = "server gave http response to https client"
+_REGISTRIES_MARKER = "===CDREGISTRIES:"
+_REGISTRIES_MARKERS = (_REGISTRIES_MARKER, "===CDREGISTRY:", "===CDREG:")
+_REGISTRIES_USER = "$HOME/.config/containers/registries.conf"
+_REGISTRIES_USER_BACKUP = f"{_REGISTRIES_USER}.cd-bak"
+_REGISTRIES_DUMP_CMD = (
+    f'for f in "{_REGISTRIES_USER}" /etc/containers/registries.conf '
+    "/etc/containers/registries.conf.d/*.conf "
+    "$HOME/.config/containers/registries.conf.d/*.conf; do "
+    f'[ -f "$f" ] && {{ echo "{_REGISTRIES_MARKER}$f"; cat "$f" 2>/dev/null; }}; done; exit 0'
+)
+
+_PLAIN_HTTP_SIGNATURES = (
+    "http response to https client",
+    "tls: first record does not look like a tls handshake",
+)
 
 
 class InsecureCheckResult(NamedTuple):
-    """放行检测结果:ok=是否可继续拉取,auto_fixed=是否由 CD 自动写完配置,detail=失败时给运维的指引."""
+    """放行检测结果:ok=是否可继续拉取,auto_fixed=是否由 CD 自动写完配置,detail=失败时的指引."""
 
     ok: bool
     auto_fixed: bool
@@ -53,7 +53,7 @@ class InsecureCheckResult(NamedTuple):
 
 
 def parse_daemon_configs(dump: str) -> dict[str, str]:
-    """把 dump 输出切成 {配置路径: 文件内容}(按 ===CDDAEMON: 标记分段)."""
+    """按 ===CDDAEMON: 标记把 dump 输出切成 {配置路径: 文件内容}."""
     files: dict[str, str] = {}
     current: str | None = None
     buf: list[str] = []
@@ -70,13 +70,174 @@ def parse_daemon_configs(dump: str) -> dict[str, str]:
     return files
 
 
-def _entry_matches(entry: str, registry: str) -> bool:
-    """insecure-registries 的单个条目是否覆盖 registry(host[:port]).
+def parse_registries_configs(dump: str) -> dict[str, str]:
+    """按 registries 标记把 dump 输出切成 {配置路径: 文件内容}."""
+    files: dict[str, str] = {}
+    current: str | None = None
+    buf: list[str] = []
+    for line in (dump or "").splitlines():
+        marker = next((item for item in _REGISTRIES_MARKERS if line.startswith(item)), None)
+        if marker is not None:
+            if current is not None:
+                files[current] = "\n".join(buf)
+            current = line[len(marker) :].strip()
+            buf = []
+        elif current is not None:
+            buf.append(line)
+    if current is not None:
+        files[current] = "\n".join(buf)
+    return files
 
-    对齐 dockerd 的匹配语义:条目可以是 host / host:port / CIDR(按 IP 网段放行).
-    条目为 CIDR 时,要求 registry 的主机部分是字面 IP 且落在网段内;域名形式的仓库
-    只能靠逐字相等的条目放行(dockerd 亦然).
-    """
+
+def _strip_toml_comment(line: str) -> str:
+    """去掉 TOML 行中引号外的 # 注释."""
+    quote = ""
+    escaped = False
+    for index, char in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\" and quote == '"':
+            escaped = True
+            continue
+        if char in ("'", '"'):
+            if not quote:
+                quote = char
+            elif quote == char:
+                quote = ""
+            continue
+        if char == "#" and not quote:
+            return line[:index]
+    return line
+
+
+def _toml_string(raw: str) -> str | None:
+    """解析 TOML 单引号或双引号字符串,其他值返回 None."""
+    text = (raw or "").strip()
+    if len(text) < 2 or text[0] not in ("'", '"') or text[-1] != text[0]:
+        return None
+    if text[0] == '"':
+        try:
+            value = json.loads(text)
+        except (ValueError, TypeError):
+            return text[1:-1]
+        return value if isinstance(value, str) else text[1:-1]
+    return text[1:-1]
+
+
+def _toml_scalar(raw: str) -> object:
+    """解析 TOML 标量、字符串或布尔值."""
+    text = (raw or "").strip()
+    if text.lower() == "true":
+        return True
+    if text.lower() == "false":
+        return False
+    value = _toml_string(text)
+    return text if value is None else value
+
+
+def _toml_string_array(raw: str) -> list[str]:
+    """解析 TOML 字符串数组,非字符串项按原文本保留."""
+    text = (raw or "").strip()
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1]
+    values: list[str] = []
+    for part in text.split(","):
+        item = part.strip()
+        if not item:
+            continue
+        value = _toml_string(item)
+        values.append(item if value is None else value)
+    return values
+
+
+def _bracket_depth(line: str) -> int:
+    """返回 TOML 行内数组括号的净深度,忽略引号内的括号."""
+    depth = 0
+    quote = ""
+    escaped = False
+    for char in line:
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\" and quote == '"':
+            escaped = True
+            continue
+        if char in ("'", '"'):
+            if not quote:
+                quote = char
+            elif quote == char:
+                quote = ""
+            continue
+        if quote:
+            continue
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+    return depth
+
+
+def _commit_registry_entry(entries: list, kind: str | None, block: dict) -> None:
+    """按块类型把键值加入 entries 并清空 block."""
+    if kind and block:
+        entries.append((kind, dict(block)))
+    block.clear()
+
+
+def parse_registries_blocks(text: str) -> list[tuple[str, dict]]:
+    """解析 registries.conf 文本,返回 (块类型, 键值) 列表."""
+    entries: list[tuple[str, dict]] = []
+    kind: str | None = None
+    block: dict = {}
+    pending_key: str | None = None
+    array_buf: list[str] = []
+    depth = 0
+    for raw in (text or "").splitlines():
+        line = _strip_toml_comment(raw).strip()
+        if not line:
+            continue
+        if pending_key is not None:
+            array_buf.append(line)
+            depth += _bracket_depth(line)
+            if depth <= 0:
+                block[pending_key] = _toml_string_array(" ".join(array_buf))
+                pending_key = None
+                array_buf = []
+                depth = 0
+            continue
+        if line.startswith("[[") and line.endswith("]]"):
+            _commit_registry_entry(entries, kind, block)
+            kind = "registry" if line[2:-2].strip() == "registry" else None
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            _commit_registry_entry(entries, kind, block)
+            kind = "legacy" if line[1:-1].strip() == "registries.insecure" else None
+            continue
+        if kind is None or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        key = key.strip("'\"")
+        if key not in ("prefix", "location", "insecure", "registries"):
+            continue
+        if value.startswith("["):
+            brackets = _bracket_depth(value)
+            if brackets > 0:
+                pending_key = key
+                array_buf = [value]
+                depth = brackets
+                continue
+            block[key] = _toml_string_array(value)
+            continue
+        block[key] = _toml_scalar(value)
+    if pending_key is not None:
+        block[pending_key] = _toml_string_array(" ".join(array_buf))
+    _commit_registry_entry(entries, kind, block)
+    return entries
+
+
+def _entry_matches(entry: str, registry: str) -> bool:
+    """返回 insecure-registries 条目是否覆盖 registry(host[:port] 或 CIDR)."""
     e = (entry or "").strip().lower()
     r = (registry or "").strip().lower()
     if not e or not r:
@@ -92,8 +253,17 @@ def _entry_matches(entry: str, registry: str) -> bool:
         return False
 
 
+def _prefix_matches(entry: str, registry: str) -> bool:
+    """返回 registry 是否等于 entry 或以 entry 加 / 或 : 开头."""
+    e = (entry or "").strip().lower().rstrip("/")
+    r = (registry or "").strip().lower().rstrip("/")
+    if not e or not r:
+        return False
+    return e == r or r.startswith(e + "/") or r.startswith(e + ":")
+
+
 def insecure_configured(files: dict[str, str], registry: str) -> bool:
-    """目标机 dockerd 配置里是否已放行该仓库(遍历所有 daemon 配置,任一命中即视为已放行)."""
+    """返回目标机 daemon 配置是否已放行 registry."""
     for text in files.values():
         try:
             cfg = json.loads(text)
@@ -107,12 +277,24 @@ def insecure_configured(files: dict[str, str], registry: str) -> bool:
     return False
 
 
-def merge_insecure_entry(text: str, registry: str) -> str | None:
-    """把 registry 追加进 daemon.json 的 insecure-registries,返回新文本.
+def insecure_registry_configured(files: dict[str, str], registry: str) -> bool:
+    """返回目标机 registries 配置是否已放行 registry."""
+    for text in files.values():
+        for kind, block in parse_registries_blocks(text):
+            values: list[object] | tuple[object, ...]
+            if kind == "registry":
+                if block.get("insecure") is not True:
+                    continue
+                values = (block.get("prefix"), block.get("location"))
+            else:
+                values = block.get("registries") or ()
+            if any(isinstance(value, str) and _prefix_matches(value, registry) for value in values):
+                return True
+    return False
 
-    返回 None 表示「不能安全改写」:原内容不是 JSON 对象(例如带注释或语法错误).
-    此时调用方不得写入,避免把运维手工维护的配置改坏.
-    """
+
+def merge_insecure_entry(text: str, registry: str) -> str | None:
+    """把 registry 追加进 daemon.json 的 insecure-registries,返回新文本;不能安全改写时返回 None."""
     cfg: dict = {}
     if (text or "").strip():
         try:
@@ -131,16 +313,38 @@ def merge_insecure_entry(text: str, registry: str) -> str | None:
     return json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
 
 
+def _podman_block(registry: str) -> str:
+    """生成追加到用户级 registries.conf 的 [[registry]] 块文本."""
+    value = (registry or "").strip().replace("\\", "\\\\").replace('"', '\\"')
+    return f'\n[[registry]]\nprefix = "{value}"\nlocation = "{value}"\ninsecure = true\n'
+
+
 def is_plain_http_registry_error(text: str) -> bool:
-    """拉取输出是否命中「明文 HTTP 仓库未放行」故障签名.
-
-    命中时上层必须直接失败,不得回退 Docker Hub:换源会把同名公共镜像当自己的镜像部署上线.
-    """
-    return _PLAIN_HTTP_SIGNATURE in (text or "").lower()
+    """返回拉取输出是否命中两类引擎的明文 HTTP 仓库故障签名."""
+    lowered = (text or "").lower()
+    return any(signature in lowered for signature in _PLAIN_HTTP_SIGNATURES)
 
 
-def guidance(registry: str, reason: str = "") -> str:
-    """未放行时给运维的可复制修复指引(纯文本,随部署输出原样展示;中英双语)."""
+def guidance(registry: str, cli: str = "docker", reason: str = "") -> str:
+    """按 cli 生成修复指引,reason 非空时附加原因行."""
+    if (cli or "").strip().lower() == "podman":
+        lines = [
+            f"[plain-HTTP registry] target podman does not allow {registry}.",
+            f"目标机 podman 未放行明文 HTTP 仓库 {registry}:请配置 registries.conf 后重新拉取.",
+        ]
+        if reason:
+            lines.append(f"原因 / reason: {reason}")
+        lines += [
+            "请在目标机编辑用户级配置 ~/.config/containers/registries.conf:",
+            "  [[registry]]",
+            f'  prefix = "{registry}"',
+            f'  location = "{registry}"',
+            "  insecure = true",
+            f"  复验:podman pull {registry}/<repo>:<tag>",
+            "REGISTRY_INSECURE_AUTO=true 时 CD 备份该文件并追加上述块,无需重启服务.",
+        ]
+        return "\n".join(lines)
+
     lines = [
         f"[plain-HTTP registry] target docker daemon does not allow {registry}.",
         f"目标机 dockerd 未放行明文 HTTP 仓库 {registry}:未列入 insecure-registries 的仓库只尝试 HTTPS,拉取必然失败.",
@@ -172,26 +376,25 @@ def guidance(registry: str, reason: str = "") -> str:
     return "\n".join(lines)
 
 
-def ensure_insecure_registry(ssh, registry: str, allow_auto: bool = False) -> InsecureCheckResult:
-    """拉取前确认目标机 dockerd 已放行明文 HTTP 仓库 registry(host[:port]).
-
-    allow_auto=False(默认):只读检测;未放行返回 ok=False + 修复指引,绝不写目标机任何文件.
-    allow_auto=True:未放行时备份并合并 daemon.json,再 reload(失败回退 restart)dockerd.
-    任何写操作失败都返回 ok=False + 指引,由调用方中止部署并输出(绝不静默继续).
-    """
+def _ensure_docker_insecure_registry(ssh, registry: str, allow_auto: bool) -> InsecureCheckResult:
+    """检测 daemon 配置,按 allow_auto 决定是否备份并写入 daemon.json 后重载 dockerd."""
     files = parse_daemon_configs(_exec_on(ssh, _DUMP_CMD)[0])
     if insecure_configured(files, registry):
         return InsecureCheckResult(ok=True, auto_fixed=False, detail="")
 
     if not allow_auto:
-        return InsecureCheckResult(ok=False, auto_fixed=False, detail=guidance(registry))
+        return InsecureCheckResult(ok=False, auto_fixed=False, detail=guidance(registry, cli="docker"))
 
     merged = merge_insecure_entry(files.get(DAEMON_JSON, ""), registry)
     if merged is None:
         return InsecureCheckResult(
             ok=False,
             auto_fixed=False,
-            detail=guidance(registry, reason=f"{DAEMON_JSON} 不是合法 JSON 对象,已放弃自动改写以免破坏人工配置"),
+            detail=guidance(
+                registry,
+                cli="docker",
+                reason=f"{DAEMON_JSON} 不是合法 JSON 对象,已放弃自动改写以免破坏人工配置",
+            ),
         )
 
     write_cmd = (
@@ -204,7 +407,7 @@ def ensure_insecure_registry(ssh, registry: str, allow_auto: bool = False) -> In
         return InsecureCheckResult(
             ok=False,
             auto_fixed=False,
-            detail=guidance(registry, reason=f"写入 {DAEMON_JSON} 失败(需 root/sudo):{err or out}"),
+            detail=guidance(registry, cli="docker", reason=f"写入 {DAEMON_JSON} 失败(需 root/sudo):{err or out}"),
         )
     logger.info("daemon.json updated for insecure registry %s (backup: %s)", registry, DAEMON_BACKUP)
 
@@ -213,6 +416,38 @@ def ensure_insecure_registry(ssh, registry: str, allow_auto: bool = False) -> In
         return InsecureCheckResult(
             ok=False,
             auto_fixed=True,
-            detail=guidance(registry, reason=f"配置已写入但重载 dockerd 失败:{err or out}"),
+            detail=guidance(registry, cli="docker", reason=f"配置已写入但重载 dockerd 失败:{err or out}"),
         )
     return InsecureCheckResult(ok=True, auto_fixed=True, detail="")
+
+
+def _ensure_podman_insecure_registry(ssh, registry: str, allow_auto: bool) -> InsecureCheckResult:
+    """检测用户级与系统级 registries 配置,按 allow_auto 决定是否备份并追加用户级块."""
+    files = parse_registries_configs(_exec_on(ssh, _REGISTRIES_DUMP_CMD)[0])
+    if insecure_registry_configured(files, registry):
+        return InsecureCheckResult(ok=True, auto_fixed=False, detail="")
+
+    if not allow_auto:
+        return InsecureCheckResult(ok=False, auto_fixed=False, detail=guidance(registry, cli="podman"))
+
+    write_cmd = (
+        'mkdir -p "$HOME/.config/containers"; '
+        f'if [ -f "{_REGISTRIES_USER}" ]; then cp -p "{_REGISTRIES_USER}" "{_REGISTRIES_USER_BACKUP}"; fi; '
+        f'printf %s {shlex.quote(_podman_block(registry))} >> "{_REGISTRIES_USER}"'
+    )
+    out, err, ec = _exec_on(ssh, write_cmd)
+    if ec != 0:
+        return InsecureCheckResult(
+            ok=False,
+            auto_fixed=False,
+            detail=guidance(registry, cli="podman", reason=f"写入 {_REGISTRIES_USER} 失败:{err or out}"),
+        )
+    logger.info("registries.conf updated for insecure registry %s (backup: %s)", registry, _REGISTRIES_USER_BACKUP)
+    return InsecureCheckResult(ok=True, auto_fixed=True, detail="")
+
+
+def ensure_insecure_registry(ssh, registry: str, allow_auto: bool = False, cli: str = "docker") -> InsecureCheckResult:
+    """拉取前确认目标机已放行 registry(host[:port]);allow_auto=True 时按 cli 写入对应引擎配置."""
+    if (cli or "").strip().lower() == "podman":
+        return _ensure_podman_insecure_registry(ssh, registry, allow_auto)
+    return _ensure_docker_insecure_registry(ssh, registry, allow_auto)

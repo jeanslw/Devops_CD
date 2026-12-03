@@ -1,5 +1,26 @@
 # 更新日志
 
+## v1.6.4 (2026-12-04)
+
+- **新增**
+  - 服务器类型新增 `podman`；服务器表单可探测目标机 Docker/Podman，只发现一种引擎时自动填入类型。
+  - Compose 部署支持 Podman 服务器，目标机使用 `podman compose` 或 `podman-compose`。
+  - Podman 服务器纳入容器监控，显示类型标签、监控能力与容器指标。
+  - Podman 主机的明文 HTTP 私有仓库按 `registries.conf` 检查，凭据使用 `~/.config/containers/auth.json`。
+- **变更**
+  - 新增服务器默认无类型，保存前必须显式选择。
+  - Docker 快捷部署与 Compose 部署页同时列出 Docker 和 Podman 类型服务器，均进入 Compose 部署。
+  - Compose 命令按所选引擎执行，不再固定使用 Docker 命令。
+  - 容器部署菜单与路由标题统一为「部署到容器」，英文为 “Deploy to Container”。
+- **修复**
+  - 同时安装 Docker 与 Podman 的主机不再自动选定类型，需手动选择。
+  - Podman 主机部署与停止服务时不再执行 Docker 专属的 Compose 命令。
+  - 容器监控与告警不再要求目标机安装 Compose 提供者，只检查容器 CLI 是否可用。
+  - 编辑已有服务器时，容器探测携带服务器 ID，可将掩码凭据还原为已保存值。
+  - 制品分页对非法页码和每页数量进行边界限制。
+  - Webhook 接收将 token 查询、事件写入与自动转发移到工作线程执行。
+  - 容器内 `PORT` 配置生效，健康检查与映射端口同步使用配置值。
+
 ## v1.6.3 (2026-11-23)
 
 - **新增**

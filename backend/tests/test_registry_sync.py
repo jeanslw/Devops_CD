@@ -101,6 +101,28 @@ class RegistrySyncTestCase(unittest.TestCase):
 
     # ── 用例 ──
 
+    def test_get_artifacts_clamps_pagination(self):
+        with self.db.conn() as conn:
+            conn.execute(
+                "INSERT INTO cd_registry_repositories(id,project_name,repo_name) VALUES (1,'job-a','job-a/app')"
+            )
+            for i in range(3):
+                conn.execute(
+                    "INSERT INTO cd_registry_artifacts(repo_id,tag,digest) VALUES (?,?,?)",
+                    (1, f"v{i}", f"sha256:{i}"),
+                )
+
+        first = self.svc.get_artifacts(1, page=0, page_size=-1)
+        self.assertEqual(first["page"], 1)
+        self.assertEqual(first["page_size"], 1)
+        self.assertEqual(first["total_pages"], 3)
+        self.assertEqual(len(first["items"]), 1)
+
+        capped = self.svc.get_artifacts(1, page=1, page_size=1000)
+        self.assertEqual(capped["page_size"], 100)
+        self.assertEqual(capped["total_pages"], 1)
+        self.assertEqual(len(capped["items"]), 3)
+
     def test_sync_repo_reraises_harbor_unavailable(self):
         """连接层不可达必须上抛,不能吞成 '0 条'"""
         with self._patch_unreachable_harbor(), self.db.conn() as conn:

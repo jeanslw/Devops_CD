@@ -55,7 +55,9 @@ def _parse_server_ids(server_ids: str) -> list[int]:
 def resolve_target_servers(db: Database, server_ids: str = "", deploy_type: str = "") -> list[dict]:
     """解析并校验部署目标;显式 ID 必须全部存在且类型匹配,顺序与请求一致."""
     ids = _parse_server_ids(server_ids)
-    allowed_types = ("k8s",) if deploy_type.startswith("k8s/") else (("ssh", "docker") if deploy_type else None)
+    allowed_types = (
+        ("k8s",) if deploy_type.startswith("k8s/") else (("ssh", "docker", "podman") if deploy_type else None)
+    )
     with db.conn() as conn:
         if ids:
             placeholders = ",".join("?" * len(ids))
@@ -127,6 +129,7 @@ class DeployService:
                     user=r["user"],
                     password=password,
                     ssh_key=ssh_key,
+                    engine=("podman" if r["type"] == "podman" else "docker" if r["type"] == "docker" else ""),
                 ),
             )
 
@@ -330,7 +333,15 @@ class DeployService:
 
                 error = deployer.validate(target)
                 if error:
-                    results.append({"server_id": sid, "host": target.host, "status": "failed", "output": error})
+                    results.append(
+                        {
+                            "server_id": sid,
+                            "host": target.host,
+                            "engine": target.engine,
+                            "status": "failed",
+                            "output": error,
+                        }
+                    )
                     stage_times.append(
                         {
                             "server_id": sid,
@@ -350,12 +361,28 @@ class DeployService:
 
                 try:
                     r = deployer.deploy(target, image, project_key, tag, callback=callback)
-                    results.append({"server_id": sid, "host": target.host, "status": r.status, "output": r.output})
+                    results.append(
+                        {
+                            "server_id": sid,
+                            "host": target.host,
+                            "engine": target.engine,
+                            "status": r.status,
+                            "output": r.output,
+                        }
+                    )
                 except DeployCancelled:
                     raise
                 except Exception as e:
                     logger.error("Deploy service failed", exc_info=e)
-                    results.append({"server_id": sid, "host": target.host, "status": "failed", "output": str(e)})
+                    results.append(
+                        {
+                            "server_id": sid,
+                            "host": target.host,
+                            "engine": target.engine,
+                            "status": "failed",
+                            "output": str(e),
+                        }
+                    )
 
                 # ── 可选:目标机侧验收命令,失败即视为该目标部署失败 ──
                 probe_cmd = (health_cmd or "").strip()
@@ -427,7 +454,7 @@ class DeployService:
                 status_label = "❌ Failed"
             notify_targets = []
             for r in results:
-                label = "docker" if deploy_type == "compose" else "ssh"
+                label = r.get("engine") or ("docker" if deploy_type == "compose" else "ssh")
                 notify_targets.append(f"{label}[{r.get('host', '?')}]")
             notify_deploy(
                 self._db,

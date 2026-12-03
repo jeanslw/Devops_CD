@@ -78,9 +78,11 @@ volumes:
 ```
 And set `.env`: `DB_PATH=/shared_data/data.db`
 
+For a dedicated CD SQLite file, the shipped `docker-compose.yml` already mounts a writable `cd_data:/data` volume: set `DB_PATH=/data/data.db` and uncomment the SQLite `environment` block.
+
 ### Q: SQLite or MySQL for production?
 
-MySQL is strongly recommended. SQLite experiences lock contention when CD and PHP API write concurrently.
+MySQL or MariaDB can be used when CD and the PHP API write concurrently. SQLite can encounter lock contention in this mode.
 
 ---
 
@@ -105,11 +107,24 @@ When the contract `registry_url` is `http://...` (plain HTTP), dockerd tries HTT
 1. Default CD behaviour (checked automatically before the pull, reported in the deploy log): CD reads `/etc/docker/daemon.json` (plus `daemon.json.d/*.json`) on the target and checks whether that `host[:port]` is listed in `insecure-registries` (matching `host` / `host:port` / CIDR entries, same semantics as dockerd). If it is missing, the deploy is **aborted** with copy-pasteable fix commands, and CD does **not** fall back to Docker Hub (which would otherwise deploy a same-named public image as if it were yours).
 2. Run the commands from the output on the **target host** (root): back up and merge `insecure-registries` → `systemctl reload docker` (fall back to `restart docker`, which restarts that host's containers) → verify with `docker pull <registry>/<repo>:<tag>`.
 3. To let CD perform step 2 automatically, set `REGISTRY_INSECURE_AUTO=true` (default `false`: detect only, never touch the target).
-4. Better still: put TLS in front of the registry and switch the Glue contract `registry_url` to `https://...` — no CD configuration needed at all.
+4. If the registry supports TLS, switch the Glue contract `registry_url` to `https://...`; the plain-HTTP registry configuration is then unnecessary.
 5. The image name written to `.env` must stay **scheme-less**: `host[:port]/repo:tag`; a leading `http://` makes docker fail with `invalid reference format`.
 6. The old `REGISTRY_VERIFY_SSL` (formerly `HARBOR_VERIFY_SSL`) switch is **deprecated with no consumers left**: it only affected CD's own TLS verification and never the target dockerd pull, so setting it has no effect.
 
-For the K8S-family deployers (ArgoCD / FluxCD / native K8s) the pull is done by the **node kubelet / containerd**, so a plain-HTTP registry must be allowed in the node's containerd `certs.d` / insecure configuration; CD does not intervene there (the detection and auto-fix above cover only the compose remote deployer, where CD runs `docker pull` itself).
+For the K8S-family deployers (ArgoCD / FluxCD / native K8s) the pull is done by the **node kubelet / containerd**, so a plain-HTTP registry must be allowed in the node's containerd `certs.d` / insecure configuration; CD does not intervene there (the detection and auto-fix above cover only the Compose deployer, where CD invokes the selected Compose provider's `pull` command).
+
+For a **Podman** server, allow the registry in `registries.conf` instead of Docker's `daemon.json`:
+
+```toml
+[[registry]]
+prefix = "reg.example.com:5000"
+location = "reg.example.com:5000"
+insecure = true
+```
+
+- System-wide: `/etc/containers/registries.conf`; for rootless or per-user installs: `~/.config/containers/registries.conf` of the SSH user.
+- `REGISTRY_INSECURE_AUTO=true` backs up and appends this block to the user-level file; no daemon restart is needed. Podman login/manifest checks additionally use `--tls-verify=false` for those registries.
+- Podman credentials live in `$HOME/.config/containers/auth.json` (`--authfile` for login, `REGISTRY_AUTH_FILE` for Compose pulls), so that file must be writable by the SSH user.
 
 ### Q: Sync is too slow?
 
@@ -154,6 +169,10 @@ Expected behavior. K8s 1.24 removed dockershim. Docker-level monitoring is unava
 ---
 
 ## Deployment
+
+### Q: Docker and Podman are both installed — which one is used?
+
+New servers have no default type. Use **Detect Container Type** in the server form: one detected engine is filled in automatically; when both are available, select `docker` or `podman` explicitly. Both types appear on the Compose deployment page. The selected engine decides the Compose provider: `docker-compose` / `docker compose` for Docker, `podman compose` / `podman-compose` for Podman. Rootless Podman runs as the SSH user, so its `registries.conf` / `auth.json` and unprivileged port limits apply.
 
 ### Q: Docker Compose deployment fails with image pull error?
 

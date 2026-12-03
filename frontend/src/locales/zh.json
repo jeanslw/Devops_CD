@@ -121,7 +121,7 @@
     "ciBuildManage": "🔧 构建管理",
     "deployMgmt": "🚀 部署管理",
     "sshDeploy": "🖥️ 部署到单机",
-    "dockerDeploy": "🐳 部署到 Docker",
+    "dockerDeploy": "🐳 部署到容器",
     "k8sDeploy": "☸️ 部署到 K8S",
     "servers": "🖥️ 服务器管理",
     "webShell": "🖥️ Web Shell",
@@ -157,6 +157,7 @@
     "deployTo": "部署到…",
     "ssh": "单机",
     "docker": "Docker",
+    "podman": "Podman",
     "k8s": "K8S",
     "selectTarget": "选择目标"
   },
@@ -218,6 +219,12 @@
     "newTagPlaceholder": "输入新标签（回车添加）",
     "addTag": "＋ 添加",
     "fillNameAndHost": "填名称和主机",
+    "typeRequired": "请选择服务器类型",
+    "detectContainer": "探测容器类型",
+    "detecting": "探测中...",
+    "detectedType": "服务器类型已设为 {type}。",
+    "detectMultiple": "同时检测到 Docker 和 Podman（{engines}），请手动选择类型。",
+    "detectNone": "未检测到 Docker 或 Podman 引擎。",
     "updated": "已更新",
     "added": "已添加",
     "deleted": "已删除",
@@ -236,7 +243,8 @@
       "name": "名称",
       "hostPort": "IP:端口",
       "user": "用户",
-      "type": "类型"
+      "type": "类型",
+      "typePlaceholder": "请选择类型"
     }
   },
   "deploy": {
@@ -301,7 +309,8 @@
     "commandsPlaceholder": "docker pull {image}\ndocker stop {project}\ndocker run -d --name {project} {image}"
   },
   "dockerDeploy": {
-    "title": "🐳 Docker 部署",
+    "title": "🐳 Docker / Podman 部署",
+    "serverHint": "仅列出 Docker 与 Podman 类型服务器；Compose 使用目标引擎对应的提供者执行。",
     "composeRemote": "docker-compose.yml",
     "customCommand": "自定义命令",
     "appPath": "应用路径",
@@ -577,6 +586,8 @@
     "prometheus": "Prometheus",
     "dockerStats": "✅ Docker Stats",
     "dockerUnavailable": "❌ Docker 不可用",
+    "podmanStats": "✅ Podman Stats",
+    "podmanUnavailable": "❌ Podman 不可用",
     "seeSystemResources": "— 请查看系统资源",
     "fetchFailed": "获取失败"
   },
