@@ -58,14 +58,18 @@ python main.py
 # 访问 http://localhost:8081
 ```
 
-### Docker Compose 部署
+### Docker / Podman Compose 部署
 
 ```bash
 cp .env.example .env
-# 业务参数在 config/app.env（已随镜像发布）；要覆盖某项就加进 .env，再 docker compose up -d（无需 --build）
+# 业务参数在 config/app.env（已随镜像发布）；要覆盖某项就加进 .env，再重建服务（无需 --build）
 docker compose up -d --build
+# 或：Podman 4.7.0+，并以 Docker Compose v2.2.0+ 作为外部 provider
+podman compose up -d --build
 # 访问 http://localhost:8081
 ```
+
+Podman 部署请用 `podman compose version` 核对 provider。正式版 `podman-compose` v1.6.0 不支持本仓库依赖 `env-check` 成功退出的 fail-closed 启动方式，详见[管理员手册](docs/ADMIN_MANUAL_ZH.md#docker-compose)。
 </details>
 > **SQLite 模式注意**：CD 可用独立 SQLite 文件；随仓库提供的 `docker-compose.yml` 已挂载可写的 `cd_data:/data` 卷，设置 `DB_PATH=/data/data.db` 即可（取消 SQLite `environment` 段注释）。若与 Devops-Glue API 共用同一个文件，需把命名卷替换为指向同一宿主机目录的绑定挂载（如 `config/data:/data:rw`），让两个容器访问同一文件；容器根文件系统为只读。CD 与 PHP API 存在并发写入时可考虑 MySQL 或 MariaDB 10.4+；SQLite 在该场景下可能出现写锁争用。
 

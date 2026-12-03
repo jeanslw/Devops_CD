@@ -297,8 +297,14 @@ cp .env.example .env
 # 编辑 .env 配置数据库与镜像仓库凭据
 
 docker compose up -d
+# 或：Podman 4.7.0+，并以 Docker Compose v2.2.0+ 作为外部 provider
+podman compose up -d
 # 访问 http://localhost:8081
 ```
+
+> **Podman 版本与 provider**：`podman compose` 需要 **[Podman 4.7.0+](https://podman-desktop.io/docs/compose/running-compose)**，并由外部 Compose provider 实际解析编排文件。CD 服务容器要求 **Docker Compose v2.2.0+** 作为 provider，可用 `podman --version` 和 `podman compose version` 核对；该基线支持本仓库使用的 `service_healthy` 与 `service_completed_successfully` 启动门槛。
+>
+> **正式版 `podman-compose` v1.6.0 不支持本 CD 启动路径**：它把 `service_completed_successfully` 映射为 `stopped`，不能保证 `env-check` 失败时阻止 CD 启动。[退出码修复](https://github.com/containers/podman-compose/commit/19bd95e9a1f220fafeb873e489691c75942e9e89)目前仅在开发分支，因此本 fail-closed 路径暂不声明任何正式版 `podman-compose` 为受支持的最低版本。此限制针对 CD 服务自身的容器运行，不影响 CD 将应用自己的 Compose 文件部署到 Podman 目标机。
 
 > **SQLite 注意**：随仓库提供的 `docker-compose.yml` 已挂载可写的 `cd_data:/data` 卷，设置 `DB_PATH=/data/data.db` 并取消 SQLite `environment` 段注释即可。若与 PHP API 共用同一个 `.db` 文件，需把命名卷替换为指向同一宿主机目录的绑定挂载（如 `config/data:/data:rw`），确保两个容器访问同一文件；容器根文件系统为只读。
 

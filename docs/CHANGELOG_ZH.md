@@ -12,6 +12,7 @@
   - Docker 快捷部署与 Compose 部署页同时列出 Docker 和 Podman 类型服务器，均进入 Compose 部署。
   - Compose 命令按所选引擎执行，不再固定使用 Docker 命令。
   - 容器部署菜单与路由标题统一为「部署到容器」，英文为 “Deploy to Container”。
+  - 部署文档明确 Podman 4.7.0+ / Docker Compose v2.2.0+ 基线，以及正式版 `podman-compose` v1.6.0 的启动门槛限制。
 - **修复**
   - 同时安装 Docker 与 Podman 的主机不再自动选定类型，需手动选择。
   - Podman 主机部署与停止服务时不再执行 Docker 专属的 Compose 命令。
