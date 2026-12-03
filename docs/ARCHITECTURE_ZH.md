@@ -63,7 +63,7 @@
 | SSH 单机 | 自定义命令 | Shell 脚本，支持 `{image}` `{tag}` `{project}` 占位符 |
 | SSH 单机 | Ansible Playbook | `ansible-playbook -e image={image} -e tag={tag}` |
 | Compose（Docker / Podman） | 远程 YAML | 按服务器类型选择引擎：`docker-compose` / `docker compose` 或 `podman compose` / `podman-compose` up -d |
-| Compose（Docker / Podman） | 在线编写 | SFTP 上传 compose YAML → 自动建目录 → 启动 |
+| Compose（Docker / Podman） | 在线编写 | 目标目录须已存在 → 预检 → SFTP 上传 compose YAML → 启动 |
 | K8s kubectl | SSH | 默认 `kubectl set image`；YAML `apply` 为高级模式 |
 | K8s Helm | SSH kubectl | `helm upgrade --install` + 版本验证 |
 | K8s Argo CD | REST API | PATCH image → sync → 轮询 Healthy |
