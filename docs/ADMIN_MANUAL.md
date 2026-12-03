@@ -12,10 +12,8 @@
 | fastapi | 0.115+ | Web framework |
 | uvicorn | 0.34+ | ASGI server |
 | paramiko | 3.5+ | SSH / SFTP connectivity |
-| kubernetes | 32.0+ | K8s Python client |
 | pymysql | 1.1+ | MySQL driver |
 | pydantic-settings | 2.0+ | Environment configuration |
-| bcrypt | 4.2+ | Password verification |
 | requests | 2.31+ | HTTP client |
 | python-multipart | 0.0.9+ | File upload |
 
@@ -47,8 +45,6 @@
 | Vue 3 + Vite | Main dashboard SPA |
 | Vue Router 4 | Client-side routing (Web History mode) |
 | xterm.js 5.3 | Web terminal (lazy-loaded) |
-| Component | Description |
-| --- | --- |
 
 ### Server-side (Optional)
 
@@ -79,9 +75,7 @@ Precedence: **process environment > root `.env` > `config/app.env` > code defaul
 # ── Database (required; points to the database holding the CD tables — shared with Glue or dedicated) ──
 DB_DRIVER=sqlite
 DB_PATH=config/data/data.db
-```
-mkdir -p config/data && chown 1000:1000 config/data
-```
+# mkdir -p config/data && chown 1000:1000 config/data
 # MySQL mode (recommended for production):
 # DB_DRIVER=mysql
 # DB_HOST=127.0.0.1
@@ -132,6 +126,7 @@ CD_OIDC_REDIRECT_URI=http://cd.example.com/api/auth/oidc/callback   # exact matc
 ```env
 OIDC_REVALIDATE_SECONDS=60  # lazy revalidation window: upper bound for demotion / disable to take effect (s)
 AUTH_TOKEN_TTL_HOURS=24     # login token TTL (hours)
+ALLOW_EMPTY_SYSTEMS=true    # allow users whose systems field is empty (code default: false)
 SUPER_ADMIN_ROLE=super_admin
 DB_POOL_MAX=10
 DB_POOL_MIN=2
@@ -154,11 +149,14 @@ ALERT_CHECK_INTERVAL=60
 REGISTRY_SYNC_INTERVAL=30
 LOG_TRUNCATE_CHARS=20000
 NOTIFY_TRUNCATE_CHARS=200
+DISPLAY_TIMEZONE=UTC        # UI display and scheduled-input conversion; empty = browser local time
 ```
+
+Timestamps and `scheduled_at` are stored and compared in UTC. `DISPLAY_TIMEZONE` only controls frontend display and scheduled-input conversion: the shipped `config/app.env` sets it to `UTC`, while an empty value uses the browser's local timezone. Server-side scheduling does not read `TZ`.
 
 ### 2.3 Joint Deployment (sharing Devops-Glue's Docker Compose / `.env`)
 
-Devops-Glue's `docker-compose.yml` ships a built-in `devops-cd` section (`build: ../Devops_CD`, commented out by default) — uncomment it to bring CD into the same compose project. That section reuses Glue's root `.env` via `env_file: .env` and overrides `TZ / CI_API_URL / SECRET_KEY` in `environment`.
+Devops-Glue's `docker-compose.yml` ships a built-in `devops-cd` section (`build: ../devops_cd`, commented out by default) — uncomment it to bring CD into the same compose project. That section reuses Glue's root `.env` via `env_file: .env`; its `environment` block only sets `PYTHONUNBUFFERED / HOST / PORT` (the `CI_API_URL / CI_API_TOKEN` lines are pre-commented placeholders) and does not override `SECRET_KEY`.
 
 **Variables shared straight from Glue's root `.env`** (CD ignores keys irrelevant to it):
 
@@ -166,10 +164,10 @@ Devops-Glue's `docker-compose.yml` ships a built-in `devops-cd` section (`build:
 |----------|-------|
 | `DB_DRIVER / DB_HOST / DB_PORT / DB_USER / DB_PASS` | shared as-is when one database is used; **for a dedicated CD database you must override `DB_NAME` in the CD section's `environment`** (e.g. `DB_NAME: devops_cd`) — `env_file` alone would carry Glue's database name |
 | `REGISTRY_USER / REGISTRY_PASSWORD` | both services point at the same image registry; standard registry:2 also uses these credentials. The registry **address and type are not configured here** — they come from the Glue contract endpoint (Glue ≥ 2.11) |
-| `SECRET_KEY` | shared (Glue's CD section enforces it via `${SECRET_KEY:?}`) |
+| `SECRET_KEY` | shared via `env_file: .env`; the shipped Glue CD section neither sets nor enforces it |
 | `CI_API_TOKEN` | shared: CD calls the Glue API with the same service token |
 | `CD_API_TOKEN` | must be identical on both sides: CD validates the inbound Bearer, Glue presents it when pulling deploy-logs |
-| `TZ` | keep both sides consistent (scheduled deploys / approvals follow this timezone) |
+| `DISPLAY_TIMEZONE` | optional CD override for UI display and scheduled-input conversion; scheduling and storage remain UTC |
 
 **Glue-only keys, silently ignored by CD**: `DB_ROOT_PASS / CD_BASE_URL / TRUSTED_PROXY_HOPS`.
 
@@ -184,7 +182,7 @@ Copy `.env.example` to `.env` and fill it in per the table below (startup steps:
 | Database | `DB_DRIVER=sqlite` + `DB_PATH` (or the 5 MySQL keys) | required |
 | OIDC SSO | `OIDC_ISSUER / CD_OIDC_SECRET / CD_OIDC_REDIRECT_URI` | required (missing one → ERROR at startup, login page lists what is missing) |
 | Glue API | `CI_API_URL / CI_API_TOKEN` | required (needed for login) |
-| Registry credentials | `REGISTRY_USER / REGISTRY_PASSWORD` | required (the registry address and type come from the Glue contract endpoint, not from local config) |
+| Registry credentials | `REGISTRY_USER / REGISTRY_PASSWORD` | optional for private-registry login; when absent, CD skips login and logs a warning (the registry address and type come from the Glue contract endpoint, not from local config) |
 | Plain-HTTP registry | `REGISTRY_INSECURE_AUTO` | optional (default `false`: only check that the target engine allows the contract's `http://` registry — Docker `insecure-registries` or Podman `registries.conf` — then abort with copy-pasteable fix commands and no Docker Hub fallback; `true`: CD appends the entry to the target's `/etc/docker/daemon.json` (Docker) or `~/.config/containers/registries.conf` (Podman) after a backup, then reloads/restarts docker when needed) |
 | Encryption key | `SECRET_KEY` | may stay empty: auto-generated into `.cd_secret_key` on first run (do not commit or delete) |
 | Optional | `TZ / HOST / PORT / DINGTALK_SECRET / CD_API_TOKEN` (required once deploy-logs pulling is enabled) | as needed; `PORT` changes the listening port and defaults to 8081, and `TZ` is only passed through when set in root `.env` |
@@ -239,7 +237,7 @@ Key points:
 - **How the contract is read**: the only channel is Glue's contract endpoint `GET /api/integration/services/cd` (the existing service token's `build.read` scope is enough). When it cannot be reached (older Glue → 404/405, network/auth failure, `CI_API_URL` unset, response missing the `enabled` field), CD fails closed as "contract unreachable" (503 `errors.ci_contract_unreachable`) — never treated as "not enabled". The channel is cached for a window (`CI_CONTRACT_TTL`, 30s by default, `0` = ask every request), so a switch flipped in the console takes effect within one window;
 - `provision` is written by CI at the moment of enabling, following its own migration mode (`DB_AUTO_MIGRATE` on → `auto`, off → `manual`); CD only reads it;
 - **Disabling only freezes admission**: nothing is `DROP`ped or wiped; after re-enabling, historical data is still there;
-- the gate covers: login (before the rate-limit counter), every request carrying a session, the public webhook receiver and the WebShell handshake. Such a 503 is a **deployment state**, not a credential failure, so it is **not counted** in the login-failure counter; `/health`, `/api/info` and `/metrics` stay available for troubleshooting.
+- the gate covers login, every request carrying a session, the public webhook receiver and the WebShell handshake. On OIDC start/callback, browser navigations are redirected with 302 to `/login?error=...`, while XHR/script requests receive the corresponding 503; `/health`, `/api/info` and `/metrics` stay available for troubleshooting.
 
 **`provision='manual'` (MySQL)**: an administrator imports the DDL script by hand — that script is also how the schema is upgraded, and it must create **every table of the `CD_REQUIRED_TABLES` inventory** (14 today; when tables are added or removed that list is the one source of truth and the gate, error messages and warnings follow automatically — no hard-coded counts):
 
@@ -266,7 +264,7 @@ The target database is where the CD tables live (Glue's database when sharing on
 | `cd_approvals` | Deployment approval tickets (status machine: pending → approved → deploying → deployed/failed, plus rejected/cancelled; `scheduled_at` for scheduled publish) |
 | `cd_approval_rules` | Per-project approval rules (approver users / roles) |
 
-CI reads deployment records over HTTP rather than a shared view: `GET /api/integration/deploy-logs` (inbound static token `CD_API_TOKEN`, `Authorization: Bearer`, constant-time comparison) returns the 10 audit columns with `project` (LIKE) / `status` / `deploy_type` (exact) / `date_from` / `date_to` (inclusive) filters and `page` / `per_page` (≤100) pagination; availability is carried by status codes (200 available, 401 token, 503+error_key CD unavailable). The shared `v_glue_deploy_logs` view is removed.
+CI reads deployment records over HTTP rather than a shared view: `GET /api/integration/deploy-logs` (inbound static token `CD_API_TOKEN`, `Authorization: Bearer`, constant-time comparison) returns the 10 audit columns with `project` (LIKE) / `status` / `deploy_type` (exact) / `date_from` / `date_to` (inclusive, `YYYY-MM-DD`) filters and `page` / `per_page` (≤100) pagination. Without a date filter it returns the last 30 days; availability is carried by status codes (200 available, 401 token, 503+error_key CD unavailable). The shared `v_glue_deploy_logs` view is removed.
 
 **Structural parity with `provision='auto'`**: in auto mode CD creates its MySQL tables from the DDL embedded in the code (`backend/database.py::_MYSQL_TABLE_DDL`, with the index and missing-column migration lists right next to it). Its **table set, per-table column set and index list** are locked item by item against `database/init_mysql.sql` by `backend/tests/test_cd_schema_sources.py` — both modes (auto-create vs. manual import) must yield the same schema, so one database never ends up with two structures.
 
@@ -281,7 +279,7 @@ CI reads deployment records over HTTP rather than a shared view: `GET /api/integ
 ### Direct Run
 
 ```bash
-cd cd_service
+cd devops_cd
 python -m venv venv
 source venv/bin/activate  # Linux/macOS
 # venv\Scripts\activate   # Windows
@@ -324,11 +322,11 @@ Add the cd-service block into Devops-Glue's `docker-compose.yml`. Docker DNS wor
 # Append to Devops-Glue's docker-compose.yml:
   cd-service:
     build:
-      context: ../cd_service
+      context: ../devops_cd
       dockerfile: Dockerfile
     container_name: cd-service
     env_file:
-      - ../cd_service/.env
+      - ../devops_cd/.env
     environment:
       PYTHONUNBUFFERED: "1"
       HOST: 0.0.0.0
@@ -532,13 +530,13 @@ Deployments can be gated by an approval workflow. Rules are stored in `cd_approv
 - **Project scope**: a rule applies to a specific project (comma-separated list) or `*` as the global default.
 - **Enabled**: master switch.
 - **Target environments** (`require_envs`): comma-separated environment tags; a deployment requires approval only when its target servers carry at least one matching tag. Leave empty to require approval for all environments.
-- **Approver role** (`approver_role`, must exist in the CI `roles` table; default empty = explicit approvers only) and/or **explicit approvers** (`approvers`, comma-separated usernames — takes precedence over the role; usernames are validated against `admin_users` on save).
+- **Approver role** (`approver_role`, default empty = explicit approvers only) and/or **explicit approvers** (`approvers`, comma-separated usernames — takes precedence over the role). On save, role and user references are validated through Glue's read-only RBAC APIs; if Glue is unreachable, that validation is skipped (fail-open). CD does not read the `roles` or `admin_users` tables directly.
 - **Notification bot** (`notify_bot_id`): a bot to notify on approval request / result.
 - **Rollback approval** (`require_rollback_approval`, default on): whether rollbacks also require approval.
 
-When a deployment matches a rule, the backend creates a `cd_approvals` ticket (`pending`) and notifies approvers. The state machine is `pending → approved → deploying → deployed / failed`, plus `rejected` and `cancelled`. Approval is an atomic DB transition; execution runs in a background thread with a persistent queue, so an approved-but-not-yet-run deployment survives a restart.
+When a deployment matches a rule, the backend creates a `cd_approvals` ticket (`pending`) and notifies approvers. The state machine is `pending → approved → deploying → deployed / failed`, plus `rejected` and `cancelled`. Approval is an atomic DB transition. A non-scheduled ticket remains `approved` until the requester calls `POST /api/approvals/{id}/execute` or `POST /api/approvals/{id}/execute-stream`; a scheduled ticket is executed by the scheduler when `scheduled_at` is due. Approval itself does not enqueue automatic background execution.
 
-> **Four-eyes principle (since v1.5.2)**: a requester cannot approve or reject their own approval ticket (`super_admin` included); another user with approval permission must handle it. After approval, the deployment still executes automatically as the requester.
+> **Four-eyes principle (since v1.5.2)**: a requester cannot approve or reject their own approval ticket (`super_admin` included); another user with approval permission must handle it. Deployment execution still uses the requester's identity.
 
 ### Rollback (回滚)
 
@@ -569,7 +567,7 @@ Built-in roles:
 
 All other roles (e.g. `deployer`, `viewer`, or any custom role defined in CI) get their access from the `cd.*` permission keys mapped to the role in CI.
 
-> **CD/CI Login Isolation**: The `admin_users` table has a `systems` column (comma-separated). CD validates login by checking for `"cd"` in this field. Only users with `"cd"` in `systems` can log in to CD. CI manages the full account lifecycle (creating accounts, defining roles, assigning systems).
+> **CD/CI Login Isolation**: CD obtains the user's comma-separated `systems` value through Glue. A non-empty value must contain `"cd"`; an empty value is accepted only when `ALLOW_EMPTY_SYSTEMS=true` (the shipped `config/app.env` sets `true`, while the code default is `false`). CI manages the full account lifecycle (creating accounts, defining roles, assigning systems).
 
 ### Authentication
 
@@ -650,8 +648,8 @@ curl -s -S -X POST "http://cd-host:8081/api/webhooks/receive/42kYUmGU0yZHMiXdusS
 
 ### Creating a Webhook
 
-1. Navigate to CD → **Webhooks** page (requires `cd.notification-manage` permission)
-2. Click **Create**, fill in the name, optionally link a Bot (linked bots auto-forward events)
+1. Navigate to CD → **Notification Mgmt → WebHook** page (requires `cd.notification-manage` permission)
+2. Click **+ Create Webhook**, fill in the name, optionally link a Bot (linked bots auto-forward events)
 3. After creation, a 32-char random token is generated. Compose the receiver URL:
    ```
    http://<cd-host>:8081/api/webhooks/receive/<token>
@@ -664,9 +662,9 @@ curl -s -S -X POST "http://cd-host:8081/api/webhooks/receive/42kYUmGU0yZHMiXdusS
 |------|-------------|
 | **Token length** | 32 chars (`secrets.token_urlsafe(24)`), long enough to prevent brute-force enumeration |
 | **Token uniqueness** | Database UNIQUE index — duplicates cause conflicts |
-| **POST-only** | GET requests to the endpoint return 404, preventing accidental triggering |
+| **Method behavior** | Only POST is registered. GET falls through to the SPA handler and returns 200 HTML; it does not trigger a webhook event |
 | **Enable / Disable** | Disabled webhooks return 404 directly, allowing temporary off-lining without deletion |
-| **Event size** | No hard-coded limit; keep payloads < 1 MB. Large logs should be queried via the Build Logs API |
+| **Event size** | Request bodies are capped at 1 MiB (1,048,576 bytes); larger payloads return 400 `errors.webhook_payload_too_large`. Large logs should be queried via the Build Logs API |
 | **Auto-forward failure degradation** | Bot forward failure **never blocks event persistence** — administrators can retry manually from the UI |
 | **Bot template placeholder mismatch** | Gracefully falls back to default key-value format, then to raw JSON dump — never crashes |
 | **Link-bot permission** | Create/Edit requires `cd.notification-manage` permission; receiver endpoint is unauthenticated (token-based only) |
@@ -674,7 +672,7 @@ curl -s -S -X POST "http://cd-host:8081/api/webhooks/receive/42kYUmGU0yZHMiXdusS
 
 ### Event Management
 
-- Browse paginated historical events from the Webhook detail page (default 20/page, max 100)
+- From a webhook row, click **View Events** to browse paginated history in the events dialog (default 20/page, max 100)
 - Delete single events, or manually forward to any Bot
 - Auto-forwarded events are marked `forwarded=1` with `forwarded_at` timestamp
 - Recommend periodically purging large old events via `DELETE /api/webhooks/events/{id}` to avoid `cd_webhook_events` table bloat

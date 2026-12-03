@@ -33,7 +33,7 @@ CD Panel (this project)
 | Alerts | Threshold-based resource alerts, push via DingTalk/WeCom/custom webhooks |
 | Deployment Approval | Per-project approval rules; gated deploys queue as tickets — approve/reject/cancel, scheduled publish, badge reminders, requester-triggered execution with live logs |
 | Web Shell | In-browser SSH terminal, SFTP file upload |
-| Artifact Registry | Harbor image browsing, vulnerability scanning, tag deletion |
+| Artifact Registry | Harbor image browsing and vulnerability scanning |
 | Server Management | Server CRUD, tag-based grouping, SSH/Docker/Podman/K8s types; container type can be detected from the host |
 
 ## 3. Deployment Modes
@@ -43,10 +43,10 @@ CD Panel (this project)
 | SSH (single host) | Custom Command | Shell script with `{image}` `{tag}` `{project}` placeholders |
 | SSH (single host) | Ansible Playbook | `ansible-playbook -e image={image} -e tag={tag}` |
 | Compose (Docker / Podman) | Remote YAML | Rewrite `IMAGE`/`TAG` in the remote `.env` → Compose up (`docker-compose` / `docker compose` / `podman compose` / `podman-compose`) |
-| Compose (Docker / Podman) | Inline YAML | SFTP upload compose YAML → auto-create dir → startup |
+| Compose (Docker / Podman) | Inline YAML | Target directory must already exist → precheck → SFTP upload compose YAML → startup |
 | K8s kubectl | SSH | `kubectl set image` by default; YAML `apply` is advanced |
 | K8s Helm | SSH kubectl | `helm upgrade --install` + version verification |
-| K8s Argo CD | REST API | PATCH image → sync → poll until Healthy |
+| K8s Argo CD | REST API | PUT image → sync → poll until Healthy |
 | K8s Flux CD | SSH kubectl | PATCH resource → wait for ready |
 
 ### Rollback (回滚)
@@ -127,7 +127,7 @@ The **Build Management** menu proxies requests to Devops-Glue (CI) HTTP API, ena
 
 ### 6.1 Prerequisites
 
-- Admin has configured `.env` with `CI_API_URL` and `CI_API_TOKEN` (or fallback `CI_ADMIN_USER`/`CI_ADMIN_PASS`) and restarted the service (see Admin Manual §7).
+- Admin has configured `.env` with `CI_API_URL` and `CI_API_TOKEN` (or fallback `CI_ADMIN_USER`/`CI_ADMIN_PASS`) and restarted the service (see Admin Manual §2.4 and §8).
 - Your user has CD login access (`systems` contains `"cd"`).
 
 ### 6.2 Daily Usage
@@ -144,7 +144,7 @@ The **Build Management** menu proxies requests to Devops-Glue (CI) HTTP API, ena
 
 ## 7. Webhook Receiver & Event Forwarding
 
-The **Webhooks** menu lets you create token-authenticated public endpoints for CI/Jenkins/GitLab to push build-completion events into CD, with optional auto-forwarding to notification bots.
+The **Notification Mgmt → WebHook** menu lets you create token-authenticated public endpoints for CI/Jenkins/GitLab to push build-completion events into CD, with optional auto-forwarding to notification bots.
 
 ### 7.1 Concepts
 
@@ -156,7 +156,7 @@ The **Webhooks** menu lets you create token-authenticated public endpoints for C
 
 ### 7.2 Creating a Webhook
 
-1. Open **Webhooks** → **Create** (requires `cd.notification-manage` permission).
+1. Open **Notification Mgmt → WebHook** → **+ Create Webhook** (requires `cd.notification-manage` permission).
 2. Enter a **name** (e.g. `Jenkins Build OK`), and optionally select a **notification bot** for auto-forwarding.
 3. After save, the system shows the public endpoint:
    ```
@@ -180,23 +180,23 @@ Custom Bot templates support `{project}` `{tag}` `{image}` `{status}` `{time}` `
 
 ### 7.4 Event Browsing & Actions
 
-- Click the **Events** button on a Webhook row to browse paginated history (default 20/page, max 100).
+- Click the **View Events** button on a Webhook row to browse paginated history (default 20/page, max 100).
 - Events show `payload` (raw JSON), `received_at`, `forwarded` status, `forwarded_at`.
 - **Manual forward**: choose a Bot and retry forwarding any event — useful when Bot was temporarily unreachable.
 - **Delete event**: clean up old or oversized payloads.
 
 ### 7.5 Disable / Enable / Delete
 
-- Use the toggle switch on the list to quickly disable a Webhook without deleting it — disabled endpoints return 404.
+- Use the **Disable** / **Enable** button on the list to quickly disable a Webhook without deleting it — disabled endpoints return 404.
 - Delete a Webhook permanently removes all its events.
 
 ## 8. Project Structure
 
 ```
-cd_service/
+devops_cd/
 ├── main.py              # Entry point
 ├── backend/
-│   ├── routers/         # API routes (17 modules: + auth, approvals, webhooks, ci_build)
+│   ├── routers/         # API routes (18 modules: + oidc, auth, approvals, webhooks, ci_build)
 │   ├── services/        # Business logic layer
 │   └── deployers/       # Deployers (SSH/Compose/kubectl/ArgoCD/FluxCD/Helm)
 ├── frontend/            # Vue 3 source
@@ -274,9 +274,9 @@ cd_service/
 | GET | `/api/approvals` | ✅ | Approval tickets (managers see all, users see their own; filters: status/project/deploy_kind/active/mine) |
 | GET | `/api/approvals/badge` | ✅ | Pending badge count (to approve + to execute) |
 | GET | `/api/approvals/{id}` | ✅ | Approval detail incl. full parameter snapshot |
-| POST | `/api/approvals/{id}/approve` | ✅ | Approve (only rule-designated approvers; atomic) |
+| POST | `/api/approvals/{id}/approve` | ✅ | Approve (super_admin, holders of `cd.deploy.approve`, or the rule's approvers / approver_role; atomic; no self-approval) |
 | POST | `/api/approvals/{id}/reject` | ✅ | Reject with note |
-| POST | `/api/approvals/{id}/cancel` | ✅ | Requester cancels own pending ticket |
+| POST | `/api/approvals/{id}/cancel` | ✅ | Applicant cancels own pending/approved ticket (before execution); super_admin can cancel others |
 | POST | `/api/approvals/{id}/execute` | ✅ | Requester executes approved ticket (JSON; for API integrations) |
 | POST | `/api/approvals/{id}/execute-stream` | ✅ | Requester executes with SSE live log stream |
 | GET | `/api/approval-rules` | 🔑 | Approval rules list (`cd.deploy.approve`) |
@@ -288,10 +288,10 @@ cd_service/
 | POST | `/api/bots` | 🔑 | Add bot (`cd.notification-manage`) |
 | DELETE | `/api/bots/{id}` | 🔑 | Delete bot (`cd.notification-manage`) |
 | **Monitoring** | | | |
-| GET | `/api/monitor/status` | 🔑 | Monitoring subsystem status (`cd.resource-monitor`) |
+| GET | `/api/monitor/status` | — | Monitoring subsystem status (public; returns `monitoring_enabled`) |
 | GET | `/api/monitor/servers` | 🔑 | Monitor server list (`cd.resource-monitor`) |
 | GET | `/api/monitor/system/{id}` | 🔑 | Server system resources (`cd.monitor.system`) |
-| GET | `/api/monitor/nodes/{id}` | 🔑 | K8s node metrics (`cd.monitor.app`) |
+| GET | `/api/monitor/nodes/{id}` | 🔑 | K8s node metrics (`cd.monitor.system`) |
 | GET | `/api/monitor/pods/{id}` | 🔑 | K8s pod metrics (`cd.monitor.app`) |
 | GET | `/api/monitor/pod-detail/{id}` | 🔑 | Single pod detail — containers, restarts, node (`cd.monitor.app`) |
 | GET | `/api/monitor/docker/{id}` | 🔑 | Docker/Podman container metrics (`cd.monitor.app`) |
@@ -314,8 +314,8 @@ cd_service/
 | GET | `/api/registry/scan/report/{id}/{tag}` | 🔑 | Tag vulnerability scan report (Harbor only) |
 | POST | `/api/registry/scan/trigger/{id}/{tag}` | 🔑 | Trigger a vulnerability scan (Harbor only; standard registry returns `errors.scan_unsupported`) |
 | POST | `/api/registry/sync` | 🔑 | Trigger a registry sync |
-| GET | `/api/registry/config` | 🔑 | Harbor connection config |
-| PUT | `/api/registry/config` | 🔑 | Update Harbor connection config |
+| GET | `/api/registry/config` | 🔑 | Sync interval plus repo type/capabilities (`registry_type`, `capabilities`) |
+| PUT | `/api/registry/config` | 🔑 | Update registry sync interval (minutes; `0` = off) |
 | **Web Shell & Users** | | | |
 | WS | `/ws/terminal/{id}` | 🔑 | Web Shell terminal (`cd.webshell`; auth via `cd_token` HttpOnly cookie) |
 | POST | `/api/upload/{id}` | 🔑 | SFTP file upload (`cd.webshell`) |
@@ -326,9 +326,9 @@ cd_service/
 | PATCH | `/api/webhooks/{wid}` | 🔑 | Update webhook (name, linked Bot) |
 | DELETE | `/api/webhooks/{wid}` | 🔑 | Delete webhook + all its events |
 | POST | `/api/webhooks/{wid}/toggle` | 🔑 | Enable/disable webhook |
-| GET | `/api/webhooks/{wid}/events` | ✅ | Paginated event list for a webhook |
+| GET | `/api/webhooks/{wid}/events` | 🔑 | Paginated event list for a webhook (`cd.notification-manage`) |
 | DELETE | `/api/webhooks/events/{eid}` | 🔑 | Delete single event |
-| POST | `/api/webhooks/events/{eid}/forward` | ✅ | Manually forward event to a Bot |
+| POST | `/api/webhooks/events/{eid}/forward` | 🔑 | Manually forward event to a Bot (`cd.notification-manage`) |
 | **Webhook receiver (public)** | | | |
 | POST | `/api/webhooks/receive/{token}` | — | Public endpoint for CI/Jenkins/GitLab to push events (token in URL) |
 | GET | `/` | — | Frontend SPA |

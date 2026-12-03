@@ -33,7 +33,7 @@ CD Panel (本项目)
 | 告警通知 | 资源阈值告警，钉钉/企微/自定义 Webhook 推送 |
 | 部署审批 | 按项目配置审批规则，命中即生成审批单排队：批准/驳回/撤回、定时发布、红点提醒，申请人凭单执行（SSE 实时日志）|
 | Web Shell | 浏览器内 SSH 终端，支持 SFTP 文件上传 |
-| 制品仓库 | Harbor 镜像浏览、漏洞扫描、Tag 删除 |
+| 制品仓库 | Harbor 镜像浏览、漏洞扫描 |
 | 服务器管理 | 服务器增删改查，Tag 标签分组，SSH/Docker/Podman/K8s 类型；容器类型可探测主机自动识别 |
 
 ## 3. 部署模式
@@ -43,10 +43,10 @@ CD Panel (本项目)
 | SSH 单机 | 自定义命令 | Shell 脚本，支持 `{image}` `{tag}` `{project}` 占位符 |
 | SSH 单机 | Ansible Playbook | `ansible-playbook -e image={image} -e tag={tag}` |
 | Compose（Docker / Podman） | 远程 YAML | 更新远程 `.env` 中的 `IMAGE`/`TAG` → 执行 Compose up（`docker-compose` / `docker compose` / `podman compose` / `podman-compose`） |
-| Compose（Docker / Podman） | 在线编写 | SFTP 上传 compose YAML → 自动建目录 → 启动 |
+| Compose（Docker / Podman） | 在线编写 | 目标目录须已存在 → 预检 → SFTP 上传 compose YAML → 启动 |
 | K8s kubectl | SSH | 默认 `kubectl set image`；YAML `apply` 为高级模式 |
 | K8s Helm | SSH kubectl | `helm upgrade --install` + 版本验证 |
-| K8s Argo CD | REST API | PATCH image → sync → 轮询 Healthy |
+| K8s Argo CD | REST API | PUT image → sync → 轮询 Healthy |
 | K8s Flux CD | SSH kubectl | PATCH 资源 → wait ready |
 
 ### 回滚
@@ -127,7 +127,7 @@ ps aux | wc -l
 
 ### 6.1 前置条件
 
-- 管理员已在 `.env` 配置 `CI_API_URL` 和 `CI_API_TOKEN`（或回退的 `CI_ADMIN_USER`/`CI_ADMIN_PASS`）并重启服务（详见《管理员配置手册》第 7 章）。
+- 管理员已在 `.env` 配置 `CI_API_URL` 和 `CI_API_TOKEN`（或回退的 `CI_ADMIN_USER`/`CI_ADMIN_PASS`）并重启服务（详见《管理员配置手册》§2.4 与 §8）。
 - 当前用户有 CD 登录权限（`admin_users.systems` 含 `"cd"`）。
 
 ### 6.2 使用流程
@@ -144,7 +144,7 @@ ps aux | wc -l
 
 ## 7. Webhook 接收与事件转发
 
-「通知接入」菜单用于创建通过 URL token 鉴权的公开接收端点，供 Jenkins/GitLab CI 等外部系统 POST 构建完成等事件到 CD，并可选择自动转发到通知机器人。
+「通知管理 → 📡 WebHook」菜单用于创建通过 URL token 鉴权的公开接收端点，供 Jenkins/GitLab CI 等外部系统 POST 构建完成等事件到 CD，并可选择自动转发到通知机器人。
 
 ### 7.1 概念说明
 
@@ -156,7 +156,7 @@ ps aux | wc -l
 
 ### 7.2 创建 Webhook
 
-1. 进入「通知接入」→「新建」（需 `cd.notification-manage` 权限）。
+1. 进入「通知管理 → 📡 WebHook」→「＋ 新建 Webhook」（需 `cd.notification-manage` 权限）。
 2. 填写 **名称**（如 `Jenkins 构建成功`），可选择 **关联通知机器人** 实现自动转发。
 3. 保存后系统展示公开端点：
    ```
@@ -180,23 +180,23 @@ ps aux | wc -l
 
 ### 7.4 事件浏览与操作
 
-- 在 Webhook 行点击「事件」进入分页浏览（默认 20 条/页，最大 100 条）。
+- 在 Webhook 行点击「查看消息」进入分页浏览（默认 20 条/页，最大 100 条）。
 - 每条事件展示 `payload`（原始 JSON）、`received_at`、转发状态、`forwarded_at`。
 - **手动转发**：选择 Bot 重发任意事件，机器人临时不可达时可事后补救。
 - **删除事件**：清理过期或超大 payload。
 
 ### 7.5 启用 / 禁用 / 删除
 
-- 列表行上的开关可快速停用 Webhook（不删除配置）；禁用的端点一律返回 404。
+- 列表行上的「禁用」/「启用」按钮可快速停用 Webhook（不删除配置）；禁用的端点一律返回 404。
 - 删除 Webhook 会一并删除该端点的所有事件记录。
 
 ## 8. 项目结构
 
 ```
-cd_service/
+devops_cd/
 ├── main.py              # 入口
 ├── backend/
-│   ├── routers/         # API 路由（17 个模块：+ auth, approvals, webhooks, ci_build）
+│   ├── routers/         # API 路由（18 个模块：+ oidc, auth, approvals, webhooks, ci_build）
 │   ├── services/        # 业务逻辑层
 │   └── deployers/       # 部署器（SSH/Compose/kubectl/ArgoCD/FluxCD/Helm）
 ├── frontend/            # Vue 3 前端源码
@@ -274,9 +274,9 @@ cd_service/
 | GET | `/api/approvals` | ✅ | 审批单列表（管理者见全部、普通用户见本人；过滤：status/project/deploy_kind/active/mine） |
 | GET | `/api/approvals/badge` | ✅ | 待审批红点计数（待我审批 + 我的待执行） |
 | GET | `/api/approvals/{id}` | ✅ | 审批单详情（含完整参数快照） |
-| POST | `/api/approvals/{id}/approve` | ✅ | 批准（仅规则指定审批人，原子操作） |
+| POST | `/api/approvals/{id}/approve` | ✅ | 批准（super_admin、持 `cd.deploy.approve`、或规则指定的审批人/角色；原子操作；不得自批） |
 | POST | `/api/approvals/{id}/reject` | ✅ | 驳回（附备注） |
-| POST | `/api/approvals/{id}/cancel` | ✅ | 申请人撤回自己的待审单 |
+| POST | `/api/approvals/{id}/cancel` | ✅ | 申请人撤回自己的 pending/approved（执行前）单据；super_admin 可撤回他人 |
 | POST | `/api/approvals/{id}/execute` | ✅ | 申请人凭已批准单执行（JSON，供 API 集成） |
 | POST | `/api/approvals/{id}/execute-stream` | ✅ | 申请人凭已批准单执行（SSE 实时日志流） |
 | GET | `/api/approval-rules` | 🔑 | 审批规则列表（`cd.deploy.approve`） |
@@ -288,10 +288,10 @@ cd_service/
 | POST | `/api/bots` | 🔑 | 添加机器人（`cd.notification-manage`） |
 | DELETE | `/api/bots/{id}` | 🔑 | 删除机器人 |
 | **监控** | | | |
-| GET | `/api/monitor/status` | 🔑 | 监控子系统状态（`cd.resource-monitor`） |
+| GET | `/api/monitor/status` | — | 监控子系统状态（公开，返回 `monitoring_enabled`） |
 | GET | `/api/monitor/servers` | 🔑 | 监控服务器列表 |
 | GET | `/api/monitor/system/{id}` | 🔑 | 服务器系统资源（`cd.monitor.system`） |
-| GET | `/api/monitor/nodes/{id}` | 🔑 | K8s 节点指标（`cd.monitor.app`） |
+| GET | `/api/monitor/nodes/{id}` | 🔑 | K8s 节点指标（`cd.monitor.system`） |
 | GET | `/api/monitor/pods/{id}` | 🔑 | K8s Pod 指标 |
 | GET | `/api/monitor/pod-detail/{id}` | 🔑 | 单 Pod 详情（容器、重启次数、所在节点） |
 | GET | `/api/monitor/docker/{id}` | 🔑 | Docker/Podman 容器指标 |
@@ -314,8 +314,8 @@ cd_service/
 | GET | `/api/registry/scan/report/{id}/{tag}` | 🔑 | Tag 漏洞扫描报告（仅 Harbor） |
 | POST | `/api/registry/scan/trigger/{id}/{tag}` | 🔑 | 触发漏洞扫描（仅 Harbor，标准 registry 返回 `errors.scan_unsupported`） |
 | POST | `/api/registry/sync` | 🔑 | 触发镜像仓库同步 |
-| GET | `/api/registry/config` | 🔑 | Harbor 连接配置 |
-| PUT | `/api/registry/config` | 🔑 | 更新 Harbor 连接配置 |
+| GET | `/api/registry/config` | 🔑 | 仓库同步配置：`interval` 及仓库类型/能力（`registry_type`、`capabilities`） |
+| PUT | `/api/registry/config` | 🔑 | 更新仓库同步间隔（分钟，`0` = 关闭） |
 | **Web Shell 与用户** | | | |
 | WS | `/ws/terminal/{id}` | 🔑 | Web Shell 终端（`cd.webshell`；经 `cd_token` HttpOnly cookie 鉴权） |
 | POST | `/api/upload/{id}` | 🔑 | SFTP 文件上传（`cd.webshell`） |
@@ -326,9 +326,9 @@ cd_service/
 | PATCH | `/api/webhooks/{wid}` | 🔑 | 更新 Webhook（名称/关联 Bot） |
 | DELETE | `/api/webhooks/{wid}` | 🔑 | 删除 Webhook 及全部事件 |
 | POST | `/api/webhooks/{wid}/toggle` | 🔑 | 启用/禁用 Webhook |
-| GET | `/api/webhooks/{wid}/events` | ✅ | Webhook 事件分页列表 |
+| GET | `/api/webhooks/{wid}/events` | 🔑 | Webhook 事件分页列表（`cd.notification-manage`） |
 | DELETE | `/api/webhooks/events/{eid}` | 🔑 | 删除单条事件 |
-| POST | `/api/webhooks/events/{eid}/forward` | ✅ | 手动转发事件到指定 Bot |
+| POST | `/api/webhooks/events/{eid}/forward` | 🔑 | 手动转发事件到指定 Bot（`cd.notification-manage`） |
 | **Webhook 公开接收端点** | | | |
 | POST | `/api/webhooks/receive/{token}` | — | CI/Jenkins/GitLab 等外部系统的公开接收端点（URL 路径 token 鉴权） |
 | GET | `/` | — | 前端 SPA |

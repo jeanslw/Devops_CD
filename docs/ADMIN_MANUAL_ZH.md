@@ -12,10 +12,8 @@
 | fastapi | 0.115+ | Web 框架 |
 | uvicorn | 0.34+ | ASGI 服务器 |
 | paramiko | 3.5+ | SSH / SFTP 连接 |
-| kubernetes | 32.0+ | K8s Python 客户端 |
 | pymysql | 1.1+ | MySQL 驱动 |
 | pydantic-settings | 2.0+ | 环境配置管理 |
-| bcrypt | 4.2+ | 密码验证 |
 | requests | 2.31+ | HTTP 客户端 |
 | python-multipart | 0.0.9+ | 文件上传 |
 
@@ -46,7 +44,7 @@
 |------|------|
 | Vue 3 + Vite | 主控制台 SPA |
 | Vue Router 4 | 前端路由（Web History 模式） |
-| vue-i18n 9 | 国际化（中/英文切换） |
+| vue-i18n 11 | 国际化（中/英文切换） |
 | xterm.js 5.3 | Web Shell 终端（按需加载） |
 
 ### 服务器端（可选）
@@ -78,9 +76,7 @@
 # ── 数据库（必填，指向 CD 表所在的库：与 Glue 共库或 CD 专用库均可）──
 DB_DRIVER=sqlite
 DB_PATH=config/data/data.db
-```
-mkdir -p config/data && chown 1000:1000 config/data
-```
+# mkdir -p config/data && chown 1000:1000 config/data
 # MySQL 模式（推荐生产环境）：
 # DB_DRIVER=mysql
 # DB_HOST=127.0.0.1
@@ -128,6 +124,7 @@ CD_OIDC_REDIRECT_URI=http://cd.example.com/api/auth/oidc/callback   # 与 Glue �
 ```env
 OIDC_REVALIDATE_SECONDS=60  # 惰性复核窗口：已登录会话的停用/降权生效上限（秒）
 AUTH_TOKEN_TTL_HOURS=24     # 登录 token 有效期（小时）
+ALLOW_EMPTY_SYSTEMS=true    # 放行 systems 为空的用户（代码默认值为 false）
 SUPER_ADMIN_ROLE=super_admin
 DB_POOL_MAX=10
 DB_POOL_MIN=2
@@ -150,11 +147,14 @@ ALERT_CHECK_INTERVAL=60
 REGISTRY_SYNC_INTERVAL=30
 LOG_TRUNCATE_CHARS=20000
 NOTIFY_TRUNCATE_CHARS=200
+DISPLAY_TIMEZONE=UTC        # 前端展示与定时输入换算；留空 = 浏览器本地时区
 ```
+
+时间戳与 `scheduled_at` 均按 UTC 存储和比较。`DISPLAY_TIMEZONE` 只控制前端展示与定时输入换算：随镜像的 `config/app.env` 设置为 `UTC`，留空则使用浏览器本地时区。服务端调度不读取 `TZ`。
 
 ### 2.3 联合部署（与 Devops-Glue 共用 Docker Compose / `.env`）
 
-Devops-Glue 的 `docker-compose.yml` 内置 `devops-cd` 段（`build: ../Devops_CD`，默认注释掉），取消注释即把 CD 纳入同一 compose 项目。该段 `env_file: .env` 直接复用 Glue 根 `.env`，`environment` 覆盖 `TZ / CI_API_URL / SECRET_KEY`。
+Devops-Glue 的 `docker-compose.yml` 内置 `devops-cd` 段（`build: ../devops_cd`，默认注释掉），取消注释即把 CD 纳入同一 compose 项目。该段 `env_file: .env` 直接复用 Glue 根 `.env`；`environment` 仅设置 `PYTHONUNBUFFERED / HOST / PORT`（`CI_API_URL / CI_API_TOKEN` 为注释占位），不覆盖 `SECRET_KEY`。
 
 **可直接共用 Glue 根 `.env` 的变量**（CD 读入后自动忽略与本服务无关的键）：
 
@@ -162,10 +162,10 @@ Devops-Glue 的 `docker-compose.yml` 内置 `devops-cd` 段（`build: ../Devops_
 |------|------|
 | `DB_DRIVER / DB_HOST / DB_PORT / DB_USER / DB_PASS` | 共库时直接共用；**拆库部署须在 CD 段 `environment` 里覆盖 `DB_NAME`**（如 `DB_NAME: devops_cd`），不能靠 `env_file`（里面是 Glue 的库名） |
 | `REGISTRY_USER / REGISTRY_PASSWORD` | 两服务指向同一镜像仓库，凭据直接共用；标准 registry:2 也用这组凭据。仓库**地址与类型不在此配置**，由 Glue 契约端点下发（需 Glue ≥ 2.11） |
-| `SECRET_KEY` | 共用（Glue 的 CD 段以 `${SECRET_KEY:?}` 强制要求已设置） |
+| `SECRET_KEY` | 共用（经 `env_file: .env` 注入；Glue 内置 CD 段不设置、也不强制校验） |
 | `CI_API_TOKEN` | 共用：CD 用同一服务 token 调 Glue API |
 | `CD_API_TOKEN` | 两端必须同值：CD 校验入站 Bearer，Glue 拉取 deploy-logs 时携带 |
-| `TZ` | 建议两侧一致（定时发布 / 审批单按此时区执行） |
+| `DISPLAY_TIMEZONE` | 可选的 CD 覆盖项，仅影响界面展示与定时输入换算；调度与存储仍使用 UTC |
 
 **Glue 专属键，CD 自动忽略**：`DB_ROOT_PASS / CD_BASE_URL / TRUSTED_PROXY_HOPS`。
 
@@ -180,7 +180,7 @@ Devops-Glue 的 `docker-compose.yml` 内置 `devops-cd` 段（`build: ../Devops_
 | 数据库 | `DB_DRIVER=sqlite` + `DB_PATH`（或 MySQL 5 项） | 必填 |
 | OIDC 单点登录 | `OIDC_ISSUER / CD_OIDC_SECRET / CD_OIDC_REDIRECT_URI` | 必填（缺一项启动记 ERROR，登录页提示缺哪些） |
 | Glue API | `CI_API_URL / CI_API_TOKEN` | 必填（登录必需） |
-| 镜像仓库凭据 | `REGISTRY_USER / REGISTRY_PASSWORD` | 必填（仓库地址与类型由 Glue 契约端点下发，不在本地配置） |
+| 镜像仓库凭据 | `REGISTRY_USER / REGISTRY_PASSWORD` | 可选，用于私有仓库登录；未配置时跳过登录并记录告警（仓库地址与类型由 Glue 契约端点下发，不在本地配置） |
 | 明文 HTTP 仓库 | `REGISTRY_INSECURE_AUTO` | 可选（默认 `false`：部署前只检测目标引擎是否放行契约声明的 `http://` 仓库 —— Docker 查 `insecure-registries`，Podman 查 `registries.conf`，未放行即中止并输出可复制的修复命令，且不回退 Docker Hub；`true`：CD 备份后向目标机 `/etc/docker/daemon.json`（Docker）或 `~/.config/containers/registries.conf`（Podman）追加放行配置，Docker 必要时 reload/restart） |
 | 加密密钥 | `SECRET_KEY` | 可留空：首次运行自动生成 `.cd_secret_key`（勿提交、勿删除） |
 | 可选 | `TZ / HOST / PORT / DINGTALK_SECRET / CD_API_TOKEN`（启用 deploy-logs 拉取时必填） | 按需；`PORT` 修改监听端口，默认 8081，`TZ` 仅在根 `.env` 中设置时透传 |
@@ -235,7 +235,7 @@ Devops-Glue 的 `docker-compose.yml` 内置 `devops-cd` 段（`build: ../Devops_
 - **契约怎么读**：唯一通道为 Glue 的契约端点 `GET /api/integration/services/cd`（现有服务 token 的 `build.read` scope 即可）。问不到（Glue 过旧 404/405、网络/鉴权失败、未配 `CI_API_URL`、响应缺 `enabled` 字段）一律按「契约不可达」fail-closed（503 `errors.ci_contract_unreachable`），不当「未启用」。带缓存窗口（`CI_CONTRACT_TTL`，默认 30s，`0` = 每请求都问），改开关最迟一个窗口生效；
 - `provision` 由 CI 在启用那一刻按其迁移模式写入（`DB_AUTO_MIGRATE` 开 → `auto`，关 → `manual`），CD 只读；
 - **关闭集成服务只冻结准入**：不 `DROP` / 清空 CD 表，重新启用后历史数据继续可用；
-- 闸门覆盖：登录（排在限流之前）、所有已持有会话的请求、公开 Webhook 接收端点、WebShell 握手。这类 503 属部署状态而非凭据错误，不计入登录失败计数；`/health`、`/api/info`、`/metrics` 保持可用。
+- 闸门覆盖登录、所有已持有会话的请求、公开 Webhook 接收端点、WebShell 握手。OIDC start/callback 中，浏览器导航会以 302 跳转 `/login?error=...`，XHR/脚本请求则返回相应的 503；`/health`、`/api/info`、`/metrics` 保持可用。
 
 **`provision='manual'`（MySQL）**：由管理员手动导入建表脚本 —— 该脚本也是「库结构升级」的手段，必须把**清单 `CD_REQUIRED_TABLES` 里的表建全**（当前 14 张；以后加表/删表，这张清单就是唯一准绳，闸门、错误文案、告警都会自动跟随，不写死张数）：
 
@@ -262,7 +262,7 @@ mysql -u root -p <目标库名> < database/init_mysql.sql
 | `cd_approvals` | 部署审批单（状态机：pending → approved → deploying → deployed/failed，另有 rejected/cancelled；`scheduled_at` 定时发布） |
 | `cd_approval_rules` | 按项目配置的审批规则（审批人用户/角色） |
 
-CI 改经 HTTP 拉取部署记录，不再读共享视图：`GET /api/integration/deploy-logs`（入站静态 token `CD_API_TOKEN`，`Authorization: Bearer`，常量时间比较）返回 10 个审计列，支持 `project`(模糊) / `status` / `deploy_type`(精确) / `date_from` / `date_to`(含边界) 筛选与 `page` / `per_page`(≤100) 分页；可用性走状态码（200 可用、401 token 错误、503+error_key CD 不可用）。共享视图 `v_glue_deploy_logs` 已删除。
+CI 改经 HTTP 拉取部署记录，不再读共享视图：`GET /api/integration/deploy-logs`（入站静态 token `CD_API_TOKEN`，`Authorization: Bearer`，常量时间比较）返回 10 个审计列，支持 `project`(模糊) / `status` / `deploy_type`(精确) / `date_from` / `date_to`(含边界，格式 `YYYY-MM-DD`) 筛选与 `page` / `per_page`(≤100) 分页；未传日期时默认返回近 30 天，可用性走状态码（200 可用、401 token 错误、503+error_key CD 不可用）。共享视图 `v_glue_deploy_logs` 已删除。
 
 **`provision='auto'` 时的结构一致性**：auto 模式下 CD 用代码内置的 MySQL 建表 DDL（`backend/database.py::_MYSQL_TABLE_DDL`，索引与缺列迁移清单同源）自动建表，它与 `database/init_mysql.sql` 的**表集合、逐表列集合、索引清单**由 `backend/tests/test_cd_schema_sources.py` 逐项锁定 —— 两种模式（auto 自动建 / manual 手动导入）得到的库结构必须一致，同一个库不存在「两套结构」。
 
@@ -277,7 +277,7 @@ CI 改经 HTTP 拉取部署记录，不再读共享视图：`GET /api/integratio
 ### 直接运行
 
 ```bash
-cd cd_service
+cd devops_cd
 python -m venv venv
 source venv/bin/activate  # Linux/macOS
 # venv\Scripts\activate   # Windows
@@ -320,11 +320,11 @@ CD Service 的 `cd_*` 表可与 Devops-Glue 共库（`devops_glue`），也可�
 # Devops-Glue 的 docker-compose.yml 中追加：
   cd-service:
     build:
-      context: ../cd_service
+      context: ../devops_cd
       dockerfile: Dockerfile
     container_name: cd-service
     env_file:
-      - ../cd_service/.env
+      - ../devops_cd/.env
     environment:
       PYTHONUNBUFFERED: "1"
       HOST: 0.0.0.0
@@ -523,18 +523,18 @@ Devops-Glue CD 支持四种 K8s 部署模式，每种模式的工作原理和 CD
 
 ### 审批规则
 
-部署可被审批流程管控。规则存于 `cd_approval_rules`，在「审批」视图中管理（需 `cd.deploy.approve` 权限）：
+部署可被审批流程管控。规则存于 `cd_approval_rules`，在「审批中心」中管理（需 `cd.deploy.approve` 权限）：
 
 - **项目范围**：规则作用于指定项目（逗号分隔多个）或 `*` 全局默认。
 - **启用**：总开关。
 - **目标环境**（`require_envs`）：逗号分隔的环境标签；仅当目标服务器命中至少一个标签时才需审批。留空表示所有环境都需审批。
-- **审批角色**（`approver_role`，须为 CI `roles` 表中已存在的角色；默认空 = 仅按显式审批人审批）与/或**显式审批人**（`approvers`，逗号分隔用户名，优先于角色；保存时校验用户名在 `admin_users` 中存在）。
+- **审批角色**（`approver_role`，默认空 = 仅按显式审批人审批）与/或**显式审批人**（`approvers`，逗号分隔用户名，优先于角色）。保存时通过 Glue 的 RBAC 只读 API 校验角色与用户引用；Glue 不可达时跳过该校验（fail-open）。CD 不直读 `roles` 或 `admin_users` 表。
 - **通知机器人**（`notify_bot_id`）：审批请求/结果通知的机器人。
 - **回滚审批**（`require_rollback_approval`，默认开启）：回滚是否也需审批。
 
-命中规则的部署会生成 `cd_approvals` 审批单（`pending`）并通知审批人。审批状态机为 `pending → approved → deploying → deployed / failed`，另有 `rejected`、`cancelled`。批准在数据库中原子完成；执行由后台线程负责，队列持久化，进程重启后已批准未执行的审批单不会丢失。
+命中规则的部署会生成 `cd_approvals` 审批单（`pending`）并通知审批人。审批状态机为 `pending → approved → deploying → deployed / failed`，另有 `rejected`、`cancelled`。批准在数据库中原子完成。非定时单批准后停留在 `approved`，由申请人调用 `POST /api/approvals/{id}/execute` 或 `POST /api/approvals/{id}/execute-stream` 执行；定时单由调度器在 `scheduled_at` 到点时执行。批准操作本身不会把部署加入自动后台执行队列。
 
-> **四眼原则（v1.5.2 起）**：申请人不能批准或驳回自己发起的审批单（`super_admin` 也不例外），必须由另一位具备审批权限的用户处理；批准后仍以申请人身份自动执行部署。
+> **四眼原则（v1.5.2 起）**：申请人不能批准或驳回自己发起的审批单（`super_admin` 也不例外），必须由另一位具备审批权限的用户处理；部署执行仍使用申请人身份。
 
 ### 回滚
 
@@ -565,7 +565,7 @@ Devops-Glue CD 支持四种 K8s 部署模式，每种模式的工作原理和 CD
 
 其他角色（如 `deployer`、`viewer` 及在 CI 中新建的任意自定义角色）的访问能力，均来自该角色在 CI 中映射的 `cd.*` 权限键。
 
-> **CD/CI 登录隔离**：`admin_users` 表有 `systems` 字段（逗号分隔），CD 侧登录时校验是否包含 `"cd"`。仅 `systems` 含 `"cd"` 的用户可登录 CD 系统。账号全生命周期（建号、角色定义、systems 分配）均由 CI 管理。
+> **CD/CI 登录隔离**：CD 通过 Glue 获取用户逗号分隔的 `systems` 值。非空时必须包含 `"cd"`；为空时仅在 `ALLOW_EMPTY_SYSTEMS=true` 下放行（随镜像的 `config/app.env` 设置为 `true`，代码默认值为 `false`）。账号全生命周期（建号、角色定义、systems 分配）均由 CI 管理。
 
 ### 认证
 
@@ -645,8 +645,8 @@ curl -s -S -X POST "http://cd-host:8081/api/webhooks/receive/42kYUmGU0yZHMiXdusS
 
 ### 创建 Webhook
 
-1. 进入 CD → 「通知接入」页面（需 `cd.notification-manage` 权限）
-2. 点击「新建」，填写名称、可选关联 Bot（关联后事件自动转发）
+1. 进入 CD → 「通知管理 → 📡 WebHook」页面（需 `cd.notification-manage` 权限）
+2. 点击「＋ 新建 Webhook」，填写名称、可选关联 Bot（关联后事件自动转发）
 3. 创建成功后系统生成 32 字符随机 token，拼接到接收 URL：
    ```
    http://<cd-host>:8081/api/webhooks/receive/<token>
@@ -659,9 +659,9 @@ curl -s -S -X POST "http://cd-host:8081/api/webhooks/receive/42kYUmGU0yZHMiXdusS
 |----|------|
 | **token 长度** | 32 字符（`secrets.token_urlsafe(24)`），足够防止暴力枚举 |
 | **token 唯一性** | 数据库 UNIQUE 索引，重复会冲突 |
-| **仅 POST 生效** | GET 访问端点返回 404，避免被误触发 |
+| **请求方法行为** | 仅注册 POST；GET 会落入 SPA 兜底并返回 200 HTML，不会触发 Webhook 事件 |
 | **启用/禁用** | 被禁用的 Webhook 直接返回 404，便于临时下线不删配置 |
-| **事件大小** | 无显式限制，建议保持 < 1MB；大日志走构建日志 API 查询 |
+| **事件大小** | 请求体硬上限为 1 MiB（1,048,576 字节）；超限返回 400 `errors.webhook_payload_too_large`。大日志走构建日志 API 查询 |
 | **自动转发失败降级** | Bot 转发失败**不影响事件入库**，可在页面手动重试 |
 | **Bot 模板占位符不匹配** | 自动回退默认拼接格式，再兜底输出原始 JSON，不崩溃 |
 | **关联 Bot 权限** | 创建/编辑 Webhook 需 `cd.notification-manage` 权限；接收端点无鉴权（靠 token） |
@@ -669,7 +669,7 @@ curl -s -S -X POST "http://cd-host:8081/api/webhooks/receive/42kYUmGU0yZHMiXdusS
 
 ### 事件管理
 
-- 在 Webhook 详情页可分页浏览历史事件（默认 20 条/页，最大 100 条）
+- 在 Webhook 行点击「查看消息」，在「消息记录」弹窗中分页浏览历史事件（默认 20 条/页，最大 100 条）
 - 支持删除单条事件、手动转发到任意 Bot
 - 自动转发标记为 `forwarded=1`，并记录 `forwarded_at` 时间戳
 - 建议定期清理大体积旧事件（`DELETE /api/webhooks/events/{id}`），避免 `cd_webhook_events` 表膨胀

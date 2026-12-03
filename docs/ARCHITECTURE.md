@@ -62,7 +62,7 @@
 | SSH (single host) | Custom Command | Shell script with `{image}` `{tag}` `{project}` placeholders |
 | SSH (single host) | Ansible Playbook | `ansible-playbook -e image={image} -e tag={tag}` |
 | Compose (Docker / Podman) | Remote YAML | Engine from the server type: `docker-compose` / `docker compose` or `podman compose` / `podman-compose` up -d |
-| Compose (Docker / Podman) | Inline YAML | SFTP upload compose YAML → auto-create dir → startup |
+| Compose (Docker / Podman) | Inline YAML | Target directory must already exist → precheck → SFTP upload compose YAML → startup |
 | K8s kubectl | SSH | `kubectl set image` by default; YAML `apply` is advanced |
 | K8s Helm | SSH kubectl | `helm upgrade --install` + version verification |
 | K8s Argo CD | REST API | PATCH image → sync → poll until Healthy |
