@@ -70,7 +70,7 @@ podman compose up -d --build
 
 For Podman, verify the provider with `podman compose version`. Stable `podman-compose` v1.6.0 is not supported for the shipped fail-closed `env-check` dependency; see [Admin Manual](docs/ADMIN_MANUAL.md#docker-compose).
 </details>
-> **SQLite caveat**：The CD Service can use its own SQLite file; the shipped `docker-compose.yml` already mounts a writable `cd_data:/data` volume, so set `DB_PATH=/data/data.db` (uncomment the SQLite `environment` block). If the file is shared with the PHP API, replace the named volume with a bind mount to the same host directory (e.g. `config/data:/data:rw`) so both containers see the same file; the container root filesystem is read-only. For concurrent CD and PHP API writes, consider MySQL or MariaDB 10.4+; SQLite can encounter write contention in this mode.
+> **SQLite caveat**：The CD Service can use its own SQLite file; the shipped `docker-compose.yml` already mounts a writable `cd_data:/data` volume, so set `DB_DRIVER=sqlite` and `DB_PATH=/data/data.db` in the root `.env`. If the file is shared with the PHP API, replace the named volume with a bind mount to the same host directory (e.g. `config/data:/data:rw`) so both containers see the same file; the container root filesystem is read-only. For concurrent CD and PHP API writes, consider MySQL or MariaDB 10.4+; SQLite can encounter write contention in this mode.
 
 ## Documentation
 

@@ -144,15 +144,11 @@ def _normalize_registry_type(raw: Any) -> str:
 
 
 def _normalize_registry_url(raw: Any) -> str:
-    """契约 registry_url 归一:剥 scheme 与尾部斜杠,得到 scheme-less host[:port].
+    """契约 registry_url 归一:保留 scheme 与大小写,剥尾部斜杠.
 
-    与部署镜像引用 / 提供方客户端的取值语义一致(客户端按需补 https / http 候选).
+    scheme 由 registry_scheme() 判定明文仓库;registry_base_url() 按需剥 scheme.
     """
-    url = str(raw or "").strip().rstrip("/")
-    for prefix in ("https://", "http://"):
-        if url.startswith(prefix):
-            return url[len(prefix) :]
-    return url
+    return str(raw or "").strip().rstrip("/")
 
 
 def _fetch_contract_http(service: str = CD_SERVICE_NAME) -> CdIntegrationState:
@@ -728,15 +724,15 @@ class Database:
     # ── MySQL 自动建表 / 迁移(仅 auto 模式)──
 
     def _ensure_mysql_tables(self, conn):
-        """MySQL auto 模式自动建表:建表 → 索引 → 缺列迁移,全幂等;只操作 cd_* 表;结尾做清单自检."""
+        """MySQL auto 模式自动建表:建表 → 缺列迁移 → 索引,全幂等;只操作 cd_* 表;结尾做清单自检."""
         for table in CD_REQUIRED_TABLES:
             ddl = _MYSQL_TABLE_DDL.get(table)
             if ddl is None:
                 continue
             conn.execute(ddl)
         conn.commit()
-        self._ensure_mysql_indexes(conn)
         self._ensure_mysql_migrations(conn)
+        self._ensure_mysql_indexes(conn)
 
         existing = {_first_col_value(row) for row in conn.execute(_CD_TABLE_LIST_SQL["mysql"]).fetchall()}
         missing = [t for t in CD_REQUIRED_TABLES if t not in existing]
