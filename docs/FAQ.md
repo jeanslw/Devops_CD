@@ -78,7 +78,7 @@ volumes:
 ```
 And set `.env`: `DB_PATH=/shared_data/data.db`
 
-For a dedicated CD SQLite file, the shipped `docker-compose.yml` already mounts a writable `cd_data:/data` volume: set `DB_PATH=/data/data.db` and uncomment the SQLite `environment` block.
+For a dedicated CD SQLite file, the shipped `docker-compose.yml` already mounts a writable `cd_data:/data` volume: set `DB_DRIVER=sqlite` and `DB_PATH=/data/data.db` in the root `.env`.
 
 ### Q: SQLite or MySQL for production?
 

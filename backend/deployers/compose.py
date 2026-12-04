@@ -135,7 +135,6 @@ class ComposeDeployer(Deployer):
                 )
 
                 is_private = bool(registry) and image_name.startswith(registry + "/")
-                dh_image = image_name[len(registry) + 1 :] if is_private else image_name
                 plain_http = is_private and registry_is_insecure()
                 tls_flag = "--tls-verify=false " if cli == "podman" and plain_http else ""
 
@@ -243,26 +242,6 @@ class ComposeDeployer(Deployer):
                         ),
                     )
 
-                if not pull_ok and is_private:
-                    self._log(callback, S("deploy_log.fallback_dockerhub", image=dh_image))
-                    self._ssh_run(ssh, _rewrite_env(dh_image), image)
-                    if _needs_pull(dh_image):
-                        self._log(callback, S("deploy_log.pulling_image"))
-                        dh_pull, _ = self._ssh_exec_stream(
-                            ssh,
-                            f"cd {path_q} && COLUMNS=512 timeout 600 {auth_env}{compose} pull {shlex.quote(project_short)} 2>&1",
-                            callback,
-                        )
-                        pull_text += "\n" + dh_pull
-                    pull_ok = _image_exists(dh_image)
-                    if not pull_ok:
-                        self._log(callback, S("deploy_log.pull_failed_all"))
-                        return DeployResult(
-                            image=image,
-                            status="failed",
-                            output=f"Image pull failed (both private registry and Docker Hub):\n\n{pull_text}",
-                        )
-
                 if not pull_ok:
                     self._log(callback, S("deploy_log.pull_failed"))
                     return DeployResult(image=image, status="failed", output=f"Image pull failed:\n\n{pull_text}")
@@ -272,8 +251,7 @@ class ComposeDeployer(Deployer):
                 img_digest = ""
                 img_status = ""
                 try:
-                    inspect_image = dh_image if _image_exists(dh_image) else image_name
-                    inspect_q = shlex.quote(inspect_image)
+                    inspect_q = shlex.quote(image_name)
                     dig, _, _ = _exec_on(
                         ssh, f"{cli} image inspect --format '{{{{index .RepoDigests 0}}}}' {inspect_q} 2>/dev/null"
                     )

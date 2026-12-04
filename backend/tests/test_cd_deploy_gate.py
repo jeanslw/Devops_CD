@@ -352,6 +352,16 @@ class TestMysqlProvisionMatrix(unittest.TestCase):
         self.assertIn("CREATE INDEX idx_cdl_project ON cd_deploy_logs(project)", joined)
         self.assertIn("ALTER TABLE cd_deploy_logs ADD COLUMN lock_key", joined)
 
+    def test_auto_mysql_migrations_precede_indexes(self):
+        """缺列迁移先于索引:lock_key 存在时唯一索引才建得成."""
+        rec = self._run_conn(_SqlRecorder(contract_row={"enabled": 1, "provision": "auto"}))
+        statements = rec.statements
+        add_column = next(
+            i for i, s in enumerate(statements) if "ALTER TABLE cd_deploy_logs ADD COLUMN lock_key" in s
+        )
+        create_index = next(i for i, s in enumerate(statements) if "CREATE UNIQUE INDEX idx_cdl_lock_key" in s)
+        self.assertLess(add_column, create_index)
+
     def test_manual_sends_no_ddl_at_all(self):
         """manual:一条 CREATE / ALTER / DROP 都不许发(结构归 DBA,CD 只读)."""
         rec = self._run_conn(_SqlRecorder(contract_row={"enabled": 1, "provision": "manual"}))

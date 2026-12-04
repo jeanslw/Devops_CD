@@ -752,6 +752,52 @@ class TestComposePlainHttpRegistry(unittest.TestCase):
         self.assertIn(image_name, rewrites[0])
 
 
+class TestComposePrivatePullFailure(unittest.TestCase):
+    """私有仓库拉取失败时不换源到 Docker Hub,记录与运行镜像保持一致."""
+
+    def test_private_pull_failure_does_not_switch_to_docker_hub(self):
+        image_name = "192.168.137.5:5000/group/app"
+        tag = "v1.2.3"
+        rewrites = []
+        pulls = []
+
+        def handler(cmd):
+            if cmd.startswith("test -d"):
+                return ("OK", "", 0)
+            if "grep -v -e '^IMAGE='" in cmd:
+                rewrites.append(cmd)
+                return ("", "", 0)
+            if " cat " in cmd and ".env" in cmd:
+                return (f"IMAGE={image_name}\nTAG={tag}\n", "", 0)
+            if "docker image inspect" in cmd:
+                return ("NOT_FOUND", "", 0)
+            return ("", "", 0)
+
+        fake = FakeSSH(handler)
+        session = MagicMock()
+        session.__enter__.return_value = fake
+        session.__exit__.return_value = False
+
+        def fake_stream(ssh, cmd, *a, **k):
+            pulls.append(cmd)
+            return ("denied: requested access to the resource is denied", 1)
+
+        target = DeployTarget(host="1.2.3.4", user="root", path="/srv/app")
+        with (
+            patch("backend.deployers.compose.ssh_session", return_value=session),
+            patch("backend.deployers.compose.ssh_exec_stream", side_effect=fake_stream),
+            patch("backend.deployers.compose.registry_base_url", return_value="192.168.137.5:5000"),
+            patch("backend.deployers.compose.registry_is_insecure", return_value=False),
+        ):
+            result = ComposeDeployer().deploy(target, f"{image_name}:{tag}", "group/app", tag)
+
+        self.assertEqual(result.status, "failed")
+        self.assertIn("denied: requested access", result.output)
+        self.assertEqual(len(pulls), 1)
+        self.assertEqual(len(rewrites), 1)
+        self.assertIn(image_name, rewrites[0])
+
+
 class TestNoShellCommand(unittest.TestCase):
     """部署器命令不得包显式 shell(bash -c / sh -c),占位符必须 shlex.quote.
 

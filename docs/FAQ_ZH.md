@@ -79,7 +79,7 @@ volumes:
 ```
 且 `.env` 中 `DB_PATH=/shared_data/data.db`
 
-CD 使用独立 SQLite 文件时，随仓库提供的 `docker-compose.yml` 已挂载可写的 `cd_data:/data` 卷：设置 `DB_PATH=/data/data.db` 并取消 SQLite `environment` 段注释即可。
+CD 使用独立 SQLite 文件时，随仓库提供的 `docker-compose.yml` 已挂载可写的 `cd_data:/data` 卷：在根 `.env` 设置 `DB_DRIVER=sqlite` 与 `DB_PATH=/data/data.db` 即可。
 
 ### Q: 生产环境用 SQLite 还是 MySQL？
 

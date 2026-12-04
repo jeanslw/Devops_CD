@@ -120,11 +120,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # MySQL / MariaDB 模式(推荐)
-    # 若使用 sqlite,取消下面注释;数据库目录已挂载为命名卷 cd_data
-    # environment:
-    #   DB_DRIVER: sqlite
-    #   DB_PATH: /data/data.db
+    # MySQL / MariaDB 模式(推荐);SQLite 在根 .env 设置 DB_DRIVER=sqlite、DB_PATH=/data/data.db
+    # 数据库目录已挂载为命名卷 cd_data
     read_only: true
     tmpfs:
       - /tmp
@@ -133,7 +130,7 @@ services:
       - cd_known_hosts:/home/appuser
       - cd_data:/data
     healthcheck:
-      test: ["CMD", "python", "-c", "import os, sys, json, urllib.request; p=os.getenv('PORT', '8081'); d=json.load(urllib.request.urlopen('http://127.0.0.1:'+p+'/api/info', timeout=3)); sys.exit(0 if d.get('status')=='running' else 1)"]
+      test: ["CMD", "python", "-c", "import os, sys, json, urllib.request; p=os.getenv('PORT', '8081'); d=json.load(urllib.request.urlopen('http://127.0.0.1:'+p+'/api/info', timeout=3)); sys.exit(0 if d.get('status')=='running' and d.get('db_connected') is True else 1)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -141,4 +138,6 @@ services:
 
 volumes:
   cd_known_hosts:
+    name: devops_cd_known_hosts
   cd_data:
+    name: devops_cd_data

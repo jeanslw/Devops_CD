@@ -306,7 +306,7 @@ podman compose up -d
 >
 > **正式版 `podman-compose` v1.6.0 不支持本 CD 启动路径**：它把 `service_completed_successfully` 映射为 `stopped`，不能保证 `env-check` 失败时阻止 CD 启动。[退出码修复](https://github.com/containers/podman-compose/commit/19bd95e9a1f220fafeb873e489691c75942e9e89)目前仅在开发分支，因此本 fail-closed 路径暂不声明任何正式版 `podman-compose` 为受支持的最低版本。此限制针对 CD 服务自身的容器运行，不影响 CD 将应用自己的 Compose 文件部署到 Podman 目标机。
 
-> **SQLite 注意**：随仓库提供的 `docker-compose.yml` 已挂载可写的 `cd_data:/data` 卷，设置 `DB_PATH=/data/data.db` 并取消 SQLite `environment` 段注释即可。若与 PHP API 共用同一个 `.db` 文件，需把命名卷替换为指向同一宿主机目录的绑定挂载（如 `config/data:/data:rw`），确保两个容器访问同一文件；容器根文件系统为只读。
+> **SQLite 注意**：随仓库提供的 `docker-compose.yml` 已挂载可写的 `cd_data:/data` 卷，在根 `.env` 设置 `DB_DRIVER=sqlite` 与 `DB_PATH=/data/data.db` 即可。若与 PHP API 共用同一个 `.db` 文件，需把命名卷替换为指向同一宿主机目录的绑定挂载（如 `config/data:/data:rw`），确保两个容器访问同一文件；容器根文件系统为只读。
 
 #### 与 Devops-Glue 部署关系
 

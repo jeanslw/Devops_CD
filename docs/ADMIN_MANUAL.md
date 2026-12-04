@@ -308,7 +308,7 @@ podman compose up -d
 >
 > **Stable `podman-compose` v1.6.0 is not supported for this CD startup path**: it maps `service_completed_successfully` to `stopped`, so a failed `env-check` is not guaranteed to block CD startup. The [exit-code fix](https://github.com/containers/podman-compose/commit/19bd95e9a1f220fafeb873e489691c75942e9e89) is currently only on the development branch; no released `podman-compose` minimum is declared for this fail-closed path. This restriction applies to running the CD service itself, not to CD deploying an application's own Compose file to a Podman target.
 
-> **SQLite note**: The shipped `docker-compose.yml` mounts a writable `cd_data:/data` volume; set `DB_PATH=/data/data.db` and uncomment the SQLite `environment` block. When sharing one `.db` file with the PHP API, replace the named volume with a bind mount to the same host directory (e.g. `config/data:/data:rw`) so both containers access the same file; the container root filesystem is read-only.
+> **SQLite note**: The shipped `docker-compose.yml` mounts a writable `cd_data:/data` volume; set `DB_DRIVER=sqlite` and `DB_PATH=/data/data.db` in the root `.env`. When sharing one `.db` file with the PHP API, replace the named volume with a bind mount to the same host directory (e.g. `config/data:/data:rw`) so both containers access the same file; the container root filesystem is read-only.
 
 #### Deploying with Devops-Glue
 

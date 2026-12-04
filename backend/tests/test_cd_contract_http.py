@@ -296,7 +296,7 @@ class RegistryHintsTestCase(_ContractHttpTestCase):
     """
 
     def test_registry_fields_pass_through_normalized(self):
-        """Glue 下发的镜像仓库字段随契约进入缓存:类型归一(小写),URL 剥 scheme 与尾部斜杠."""
+        """Glue 下发的镜像仓库字段随契约进入缓存:类型归一(小写),URL 保留 scheme 并剥尾部斜杠."""
         self._patch_client(
             result={
                 "service": "cd",
@@ -306,7 +306,20 @@ class RegistryHintsTestCase(_ContractHttpTestCase):
                 "registry_url": "https://hub.example.com/",
             }
         )
-        self.assertEqual(contract_registry_hints(), ("registry", "hub.example.com"))
+        self.assertEqual(contract_registry_hints(), ("registry", "https://hub.example.com"))
+
+    def test_plain_http_scheme_is_preserved(self):
+        """契约声明的 http scheme 随提示透传,供 registry_scheme() 判定明文仓库."""
+        self._patch_client(
+            result={
+                "service": "cd",
+                "enabled": 1,
+                "provision": "auto",
+                "registry_type": "registry",
+                "registry_url": "http://192.168.137.5:5000/",
+            }
+        )
+        self.assertEqual(contract_registry_hints(), ("registry", "http://192.168.137.5:5000"))
 
     def test_old_glue_without_fields_yields_empty_hints(self):
         """旧版 Glue(无 registry_* 字段)→ ("",""):消费方按 harbor 默认 / 地址缺失报错处理."""

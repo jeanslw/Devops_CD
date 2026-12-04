@@ -140,6 +140,20 @@ class TestRegistryScheme(unittest.TestCase):
             self.assertEqual(rp.registry_scheme(), "")
             self.assertFalse(rp.registry_is_insecure())
 
+    def test_contract_cache_keeps_http_scheme(self):
+        """真实契约缓存链路保留 http scheme,registry_is_insecure() 才生效."""
+        import backend.database as db
+        from backend.database import CdIntegrationState, _normalize_registry_url, invalidate_contract_cache
+
+        state = CdIntegrationState(True, "auto", True, "registry", _normalize_registry_url("http://192.168.137.5:5000"))
+        invalidate_contract_cache()
+        try:
+            with patch.object(db, "_fetch_contract_http", return_value=state):
+                self.assertTrue(rp.registry_is_insecure())
+                self.assertEqual(rp.registry_base_url(), "192.168.137.5:5000")
+        finally:
+            invalidate_contract_cache()
+
 
 class TestMappedRepoDoubleRead(unittest.TestCase):
     """CI 映射字段双读:Glue 2.11 起改名 registry_repository,旧版 harbor_repository 仍可读取"""

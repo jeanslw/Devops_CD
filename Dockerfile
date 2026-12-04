@@ -14,7 +14,8 @@ RUN pip install --upgrade pip \
     && pip install -r requirements.txt
 
 RUN useradd --create-home --shell /bin/bash appuser \
-    && chown -R appuser:appuser /backend
+    && mkdir -p /data \
+    && chown -R appuser:appuser /backend /data
 
 USER appuser
 
