@@ -356,9 +356,7 @@ class TestMysqlProvisionMatrix(unittest.TestCase):
         """缺列迁移先于索引:lock_key 存在时唯一索引才建得成."""
         rec = self._run_conn(_SqlRecorder(contract_row={"enabled": 1, "provision": "auto"}))
         statements = rec.statements
-        add_column = next(
-            i for i, s in enumerate(statements) if "ALTER TABLE cd_deploy_logs ADD COLUMN lock_key" in s
-        )
+        add_column = next(i for i, s in enumerate(statements) if "ALTER TABLE cd_deploy_logs ADD COLUMN lock_key" in s)
         create_index = next(i for i, s in enumerate(statements) if "CREATE UNIQUE INDEX idx_cdl_lock_key" in s)
         self.assertLess(add_column, create_index)
 
