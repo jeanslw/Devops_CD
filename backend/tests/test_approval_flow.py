@@ -924,6 +924,77 @@ class TestStartupRecovery(ApprovalFlowTestCase):
         self.assertEqual(fail_row["deploy_id"], log_fail)
 
 
+class TestPeriodicRecovery(ApprovalFlowTestCase):
+    """定时巡检清僵尸锁并收敛/回退崩溃单据,不碰活跃执行."""
+
+    def test_periodic_recovery_keeps_active_deploying(self):
+        aid = self.add_approval(status=svc.DEPLOYING)
+        svc.recover_terminal_approvals(self.db)
+        self.assertEqual(self.get_approval(aid)["status"], svc.DEPLOYING)
+
+    def test_periodic_recovery_skips_when_running_log_exists(self):
+        aid = self.add_approval(status=svc.DEPLOYING, project="proj-ok")
+        old_log = create_pending_deploy_record(
+            self.db,
+            deploy_type="ssh",
+            project="proj-ok",
+            tag="v1",
+            image="",
+            triggered_by="alice",
+            approval_id=aid,
+        )
+        with self.db.conn() as conn:
+            conn.execute("UPDATE cd_deploy_logs SET status='ok' WHERE id=?", (old_log,))
+        start_deploy_record(
+            self.db,
+            deploy_type="ssh",
+            project="proj-ok",
+            tag="v1",
+            image="",
+            triggered_by="alice",
+            approval_id=aid,
+        )
+        svc.recover_terminal_approvals(self.db)
+        self.assertEqual(self.get_approval(aid)["status"], svc.DEPLOYING)
+
+    def test_periodic_recovery_resets_approval_with_interrupted_log(self):
+        aid = self.add_approval(status=svc.DEPLOYING)
+        log_id = create_pending_deploy_record(
+            self.db,
+            deploy_type="ssh",
+            project="proj-a",
+            tag="v1",
+            image="",
+            triggered_by="alice",
+            approval_id=aid,
+        )
+        claim_pending_deploy_record(self.db, project="proj-a", approval_id=aid)
+        with self.db.conn() as conn:
+            conn.execute("UPDATE cd_deploy_logs SET heartbeat_at='0' WHERE id=?", (log_id,))
+        svc.recover_terminal_approvals(self.db)
+        self.assertEqual(self.get_approval(aid)["status"], svc.APPROVED)
+        with self.db.conn() as conn:
+            row = conn.execute("SELECT status FROM cd_deploy_logs WHERE id=?", (log_id,)).fetchone()
+        self.assertEqual(row["status"], "pending")
+
+    def test_sched_loop_uses_terminal_recovery_only(self):
+        with (
+            patch.object(svc, "_sched_stop") as stop,
+            patch.object(svc, "run_due_scheduled"),
+            patch.object(svc, "recover_terminal_approvals") as terminal,
+            patch.object(svc, "recover_on_startup") as startup,
+        ):
+            stop.is_set.side_effect = [False, True]
+            with (
+                patch("backend.database.Database", return_value=object()),
+                patch("backend.dlock.acquire", return_value=True),
+                patch("backend.dlock.release"),
+            ):
+                svc._sched_run_loop()
+        terminal.assert_called_once()
+        startup.assert_not_called()
+
+
 class TestPendingLogLifecycle(ApprovalFlowTestCase):
     """gate 阶段生成的 pending 记录:领取,锁冲突,终态标记,旧单回退."""
 

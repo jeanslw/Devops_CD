@@ -377,7 +377,7 @@ _MYSQL_TABLE_DDL: dict[str, str] = {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
 }
 
-# auto 模式下的 MySQL 索引清单,元组含义 = (索引名, 表名, 列清单, 是否唯一);重复建报 1061 由 suppress 吞掉.
+# auto 模式下的 MySQL 索引清单,元组含义 = (索引名, 表名, 列清单, 是否唯一);重复建错误码 1061 可忽略.
 _MYSQL_INDEXES: tuple[tuple[str, str, str, bool], ...] = (
     ("idx_cds_type", "cd_servers", "type", False),
     ("idx_cdl_project", "cd_deploy_logs", "project", False),
@@ -733,6 +733,7 @@ class Database:
         conn.commit()
         self._ensure_mysql_migrations(conn)
         self._ensure_mysql_indexes(conn)
+        self._verify_mysql_lock_schema(conn)
 
         existing = {_first_col_value(row) for row in conn.execute(_CD_TABLE_LIST_SQL["mysql"]).fetchall()}
         missing = [t for t in CD_REQUIRED_TABLES if t not in existing]
@@ -769,37 +770,54 @@ class Database:
             )
 
     def _ensure_mysql_indexes(self, conn):
-        """MySQL 索引(幂等);唯一约束前先确定性去重,真实建索引错误不得吞掉."""
+        """MySQL 索引(幂等);唯一约束前先确定性去重;仅忽略索引已存在的 1061."""
         self._deduplicate_registry_artifacts(conn)
         for name, table, cols, unique in _MYSQL_INDEXES:
             statement = f"CREATE {'UNIQUE ' if unique else ''}INDEX {name} ON {table}({cols})"
-            if name == "uk_repo_tag":
-                try:
-                    conn.execute(statement)
-                except Exception as exc:
-                    if not exc.args or exc.args[0] != 1061:
-                        raise
-            else:
-                with suppress(Exception):
-                    conn.execute(statement)
+            try:
+                conn.execute(statement)
+            except Exception as exc:
+                if not exc.args or exc.args[0] != 1061:
+                    raise
         conn.commit()
 
     def _ensure_mysql_migrations(self, conn):
-        """MySQL 缺列迁移:只对已存在的表 ADD COLUMN;重复加列报 1060 由 suppress 吞掉."""
+        """MySQL 缺列迁移:仅忽略列已存在的 1060;其他错误上抛."""
         for tbl, col, col_def in _MYSQL_COLUMN_MIGRATIONS:
-            with suppress(Exception):
+            try:
                 conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {col_def}")
+            except Exception as exc:
+                if not exc.args or exc.args[0] != 1060:
+                    raise
         for tbl, col, col_def, min_len in _MYSQL_COLUMN_TYPE_MIGRATIONS:
-            with suppress(Exception):
-                row = conn.execute(
-                    "SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS "
-                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
-                    (tbl, col),
-                ).fetchone()
-                width = int(_first_col_value(row) or 0)
-                if width and width < min_len:
-                    conn.execute(f"ALTER TABLE {tbl} MODIFY COLUMN {col} {col_def}")
+            row = conn.execute(
+                "SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS "
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                (tbl, col),
+            ).fetchone()
+            width = int(_first_col_value(row) or 0)
+            if width and width < min_len:
+                conn.execute(f"ALTER TABLE {tbl} MODIFY COLUMN {col} {col_def}")
         conn.commit()
+
+    def _verify_mysql_lock_schema(self, conn):
+        """校验项目锁依赖的列与唯一索引已就绪."""
+        row = conn.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?",
+            ("cd_deploy_logs", "lock_key"),
+        ).fetchone()
+        if not row:
+            raise RuntimeError("MySQL 自动建表缺少关键列：cd_deploy_logs.lock_key")
+        rows = conn.execute(
+            "SELECT non_unique FROM information_schema.statistics "
+            "WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?",
+            ("cd_deploy_logs", "idx_cdl_lock_key"),
+        ).fetchall()
+        if not rows:
+            raise RuntimeError("MySQL 自动建表缺少关键索引：idx_cdl_lock_key")
+        if any(int(_first_col_value(r) or -1) != 0 for r in rows):
+            raise RuntimeError("MySQL 自动建表索引 idx_cdl_lock_key 不是唯一索引")
 
     # ── SQLite 自动建表(仅 auto 模式)──
 

@@ -153,6 +153,12 @@ class _SqlRecorder:
             return _FakeCursor([])
         if "INFORMATION_SCHEMA.TABLES" in upper:
             return _FakeCursor([{"table_name": t} for t in sorted(self.created_tables)])
+        if "CHARACTER_MAXIMUM_LENGTH" in upper:
+            return _FakeCursor([{"character_maximum_length": 256}])
+        if "INFORMATION_SCHEMA.COLUMNS" in upper:
+            return _FakeCursor([{"column_name": (params or ["", ""])[1]}])
+        if "INFORMATION_SCHEMA.STATISTICS" in upper:
+            return _FakeCursor([{"non_unique": 0}])
         return _FakeCursor([])
 
     def commit(self):
@@ -400,6 +406,82 @@ class TestMysqlProvisionMatrix(unittest.TestCase):
         self.assertEqual(ctx.exception.error_key, "errors.ci_contract_unreachable")
         self.assertEqual(self._ddl(rec), [], "问不到契约就不许下发任何 DDL")
         self.assertFalse(Database._tables_ensured)
+
+
+class TestMysqlMigrationErrors(unittest.TestCase):
+    """MySQL auto 迁移:真实错误上抛,幂等错误忽略,关键结构校验失败即报错."""
+
+    class _Conn:
+        def __init__(self, fail_on="", error=None, width=256, column_rows=None, index_rows=None):
+            self.fail_on = fail_on
+            self.error = error
+            self.width = width
+            self.column_rows = [{"column_name": "lock_key"}] if column_rows is None else column_rows
+            self.index_rows = [{"non_unique": 0}] if index_rows is None else index_rows
+            self.committed = False
+
+        def execute(self, sql, params=None):
+            if self.fail_on and self.fail_on in sql:
+                raise self.error
+            lowered = sql.lower()
+            if "character_maximum_length" in lowered:
+                return _FakeCursor([{"character_maximum_length": self.width}])
+            if "information_schema.columns" in lowered:
+                return _FakeCursor(self.column_rows)
+            if "information_schema.statistics" in lowered:
+                return _FakeCursor(self.index_rows)
+            return _FakeCursor([])
+
+        def commit(self):
+            self.committed = True
+
+    def _db(self) -> Database:
+        db = Database.__new__(Database)
+        db._driver = "mysql"
+        return db
+
+    def test_add_column_real_error_raises(self):
+        conn = self._Conn("ADD COLUMN approval_id", RuntimeError("permission denied"))
+        with self.assertRaisesRegex(RuntimeError, "permission denied"):
+            self._db()._ensure_mysql_migrations(conn)
+        self.assertFalse(conn.committed)
+
+    def test_add_column_duplicate_is_ignored(self):
+        conn = self._Conn("ADD COLUMN approval_id", Exception(1060, "Duplicate column name"))
+        self._db()._ensure_mysql_migrations(conn)
+        self.assertTrue(conn.committed)
+
+    def test_modify_column_real_error_raises(self):
+        conn = self._Conn("MODIFY COLUMN", RuntimeError("permission denied"), width=128)
+        with self.assertRaisesRegex(RuntimeError, "permission denied"):
+            self._db()._ensure_mysql_migrations(conn)
+        self.assertFalse(conn.committed)
+
+    def test_index_real_error_raises(self):
+        conn = self._Conn("CREATE UNIQUE INDEX idx_cdl_lock_key", RuntimeError("permission denied"))
+        with self.assertRaisesRegex(RuntimeError, "permission denied"):
+            self._db()._ensure_mysql_indexes(conn)
+        self.assertFalse(conn.committed)
+
+    def test_index_duplicate_is_ignored(self):
+        conn = self._Conn("CREATE UNIQUE INDEX idx_cdl_lock_key", Exception(1061, "Duplicate key name"))
+        self._db()._ensure_mysql_indexes(conn)
+        self.assertTrue(conn.committed)
+
+    def test_verify_lock_schema_requires_column(self):
+        conn = self._Conn(column_rows=[])
+        with self.assertRaisesRegex(RuntimeError, "缺少关键列"):
+            self._db()._verify_mysql_lock_schema(conn)
+
+    def test_verify_lock_schema_requires_index(self):
+        conn = self._Conn(index_rows=[])
+        with self.assertRaisesRegex(RuntimeError, "缺少关键索引"):
+            self._db()._verify_mysql_lock_schema(conn)
+
+    def test_verify_lock_schema_requires_unique_index(self):
+        conn = self._Conn(index_rows=[{"non_unique": 1}])
+        with self.assertRaisesRegex(RuntimeError, "不是唯一索引"):
+            self._db()._verify_mysql_lock_schema(conn)
 
 
 class TestDeployHintMatchesProvision(unittest.TestCase):

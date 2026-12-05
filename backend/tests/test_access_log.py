@@ -1,8 +1,9 @@
 """访问日志脱敏(backend/access_log.py):一次性 code / state / token 不进日志(§10).
 
 uvicorn 的访问日志会打印完整请求行;SSO 回调 URL 里带着一次性授权码与 CSRF state,
-旧客户端的 WS 回退写法把会话 token 放在 query 里 -- 这些都属"凭据不落盘".
-本用例锁住三件事:敏感值被替换,路径与其余参数保留(排障信息不丢),非 SSO 路由完全不受影响.
+旧客户端的 WS 回退写法把会话 token 放在 query 里,Webhook token 放在路径段里 --
+这些都属"凭据不落盘".
+本用例锁住三件事:敏感值被替换,路径与其余参数保留(排障信息不丢),非目标路由完全不受影响.
 
 运行(项目根):
     python -m pytest backend/tests/test_access_log.py -q
@@ -56,6 +57,16 @@ class TestMaskQuery(unittest.TestCase):
     def test_path_without_query_untouched(self):
         self.assertEqual(mask_query("/api/auth/oidc/start"), "/api/auth/oidc/start")
 
+    def test_webhook_path_token_is_masked(self):
+        self.assertEqual(mask_query("/api/webhooks/receive/SECRET_TOKEN"), f"/api/webhooks/receive/{MASK}")
+
+    def test_webhook_path_token_with_query_is_masked(self):
+        masked = mask_query("/api/webhooks/receive/SECRET_TOKEN?page=2")
+        self.assertEqual(masked, f"/api/webhooks/receive/{MASK}?page=2")
+
+    def test_webhook_prefix_without_token_untouched(self):
+        self.assertEqual(mask_query("/api/webhooks/receive/"), "/api/webhooks/receive/")
+
     def test_other_routes_are_not_rewritten(self):
         # 业务路由的 query 一律不动(避免误伤业务参数:分页,筛选,导入参数...)
         self.assertEqual(mask_query("/api/servers?page=2&state=whatever"), "/api/servers?page=2&state=whatever")
@@ -72,6 +83,14 @@ class TestFilterOnRecords(unittest.TestCase):
         self.assertNotIn("SECRETCODE", line)
         self.assertNotIn("SECRETSTATE", line)
         self.assertIn("/api/auth/oidc/callback", line)  # 路径与状态码仍可排障
+
+    def test_webhook_record_token_is_masked(self):
+        args = ("127.0.0.1:52344", "POST", "/api/webhooks/receive/SECRET_TOKEN", "1.1", 200)
+        rec = _record(args)
+        self.assertTrue(MaskCredentialQueryFilter().filter(rec))
+        line = rec.getMessage()
+        self.assertNotIn("SECRET_TOKEN", line)
+        self.assertIn(f"/api/webhooks/receive/{MASK}", line)
 
     def test_non_sso_record_untouched(self):
         args = ("127.0.0.1:52344", "GET", "/api/servers?page=2", "1.1", 200)

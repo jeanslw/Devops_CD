@@ -17,7 +17,7 @@ from backend.config import settings
 settings.db_driver = "sqlite"
 
 from backend.database import Database  # noqa: E402
-from backend.exceptions import DatabaseError, NotFoundError, ValidationError  # noqa: E402
+from backend.exceptions import ConflictError, DatabaseError, NotFoundError, ValidationError  # noqa: E402
 from backend.models import BotRequest, WebhookForwardRequest, WebhookRequest  # noqa: E402
 from backend.routers import alerts as alerts_router  # noqa: E402
 from backend.routers import bots as bots_router  # noqa: E402
@@ -30,6 +30,7 @@ from backend.routers.webhooks import (  # noqa: E402
     forward_event,
     list_webhooks,
     receive_webhook,
+    update_webhook,
 )
 from backend.services import alert_service  # noqa: E402
 from backend.services.notification import (  # noqa: E402
@@ -82,11 +83,11 @@ class NotificationTestCase(unittest.TestCase):
             )
             return cur.lastrowid
 
-    def _add_webhook(self, bot_id=0, enabled=1, name="ci"):
+    def _add_webhook(self, bot_id=0, enabled=1, name="ci", token="enc:placeholder"):
         with self.db.conn() as conn:
             cur = conn.execute(
                 "INSERT INTO cd_webhooks (name, token, bot_id, enabled) VALUES (?,?,?,?)",
-                (name, "enc:placeholder", bot_id, enabled),
+                (name, token, bot_id, enabled),
             )
             return cur.lastrowid
 
@@ -135,6 +136,17 @@ class TestSensitiveConfigurationReads(NotificationTestCase):
         self.assertNotIn("token", rows[0])
         self.assertNotIn(token, repr(rows))
         self.assertTrue(rows[0]["has_token"])
+
+    def test_create_webhook_duplicate_name_raises_conflict(self):
+        create_webhook(WebhookRequest(name="ci", bot_id=0), self.db, {"username": "admin"})
+        with self.assertRaises(ConflictError):
+            create_webhook(WebhookRequest(name="ci", bot_id=0), self.db, {"username": "admin"})
+
+    def test_update_webhook_duplicate_name_raises_conflict(self):
+        self._add_webhook(name="ci")
+        other = self._add_webhook(name="other", token="enc:other")
+        with self.assertRaises(ConflictError):
+            update_webhook(other, WebhookRequest(name="ci", bot_id=0), self.db, {"username": "admin"})
 
 
 class TestTemplateHandling(NotificationTestCase):

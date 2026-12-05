@@ -6,7 +6,7 @@
 失败状态码分四类:
   · 交互 / 协议不合法(缺 code,state 缺失或不匹配,Glue 拒绝授权)→ 400;
   · Glue 不可用 / 协议不符(discovery,JWKS,token 端点 5xx,错 secret)→ 502;
-  · token 端点返回 invalid_grant → 静默重走一次 start,带 retry=1 防无限跳转;
+  · token 端点返回 invalid_grant → 静默重走一次 start,重试标记随 state cookie 传递;
   · 业务性失败(账号停用 / 无 CD 权限 / 身份或角色悬空 / 必填项缺失)→ 302 /login?error=<error_key>.
 
 呈现方式按 Accept 分流:浏览器导航(`text/html`)302 回登录页;XHR / 脚本返回 JSON 错误体.
@@ -113,8 +113,8 @@ def _gate(request: Request, db: Database) -> RedirectResponse | None:
 
 
 @router.get("/api/auth/oidc/start")
-def start(request: Request, db: Database = Depends(get_db)):
-    """发起 SSO:生成 state/nonce → 302 到 Glue 授权页.失败一律 302 回登录页."""
+def start(request: Request, db: Database = Depends(get_db), retry: str = ""):
+    """发起 SSO:生成 state/nonce 与重试标记 → 302 到 Glue 授权页.失败一律 302 回登录页."""
     nav = _require_oidc_config(request)
     if nav is not None:
         return nav
@@ -135,10 +135,10 @@ def start(request: Request, db: Database = Depends(get_db)):
             return nav
         raise
     resp = RedirectResponse(url, status_code=302)
-    # state + nonce 都放 HttpOnly cookie(JS 不可读),回调时逐字符比对后立即清除(单次使用)
+    retried = "1" if retry == "1" else "0"
     resp.set_cookie(
         _STATE_COOKIE,
-        f"{state}.{nonce}",
+        f"{state}.{nonce}.{retried}",
         httponly=True,
         samesite="lax",
         path="/",
@@ -179,7 +179,6 @@ def callback(
     code: str = "",
     state: str = "",
     error: str = "",
-    retry: str = "",
 ):
     """Glue 回跳入口:校验 state → 兑 code → 验 id_token → 准入 → 建会话 → 302 /."""
     nav = _require_oidc_config(request)
@@ -192,7 +191,10 @@ def callback(
         return nav
 
     raw = request.cookies.get(_STATE_COOKIE) or ""
-    expected_state, _, expected_nonce = raw.partition(".")
+    parts = raw.split(".")
+    expected_state = parts[0] if parts else ""
+    expected_nonce = parts[1] if len(parts) > 1 else ""
+    retried = len(parts) > 2 and parts[2] == "1"
 
     if error:
         logger.warning("%s 授权被拒绝：error=%s", _LABEL, error)
@@ -209,7 +211,7 @@ def callback(
         tokens = oidc.exchange_code(code)
         username = oidc.verify_id_token(tokens["id_token"], expected_nonce)
     except oidc.OidcError as exc:
-        if exc.invalid_grant and not retry:
+        if exc.invalid_grant and not retried:
             logger.info("%s 授权码失效，静默重走授权流程", _LABEL)
             restart = RedirectResponse("/api/auth/oidc/start?retry=1", status_code=302)
             restart.delete_cookie(_STATE_COOKIE, path="/")

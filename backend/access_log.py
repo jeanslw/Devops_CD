@@ -1,6 +1,6 @@
-"""访问日志脱敏:指定路径的 code / state / token 等参数值替换为 <masked>。
+"""访问日志脱敏:指定路径的敏感 query 参数与 Webhook 凭据路径段替换为 <masked>。
 
-记录本身保留,路径、其余 query、状态码、耗时照常输出。
+记录本身保留,路径前缀、其余 query、状态码、耗时照常输出。
 """
 
 import logging
@@ -15,12 +15,21 @@ SENSITIVE_KEYS = frozenset(
 # 只对这几类路径做参数级脱敏;其余路由原样输出
 MASK_PATH_PREFIXES = ("/api/auth/oidc/", "/ws/terminal")
 
+# 凭据位于路径段的路由;该前缀后的第一段替换为 <masked>
+MASK_CREDENTIAL_PATH_PREFIXES = ("/api/webhooks/receive/",)
+
 
 def mask_query(path: str) -> str:
-    """把敏感参数的值换成 <masked>,其余部分逐字符保留."""
+    """把敏感 query 参数值与凭据路径段换成 <masked>,其余部分逐字符保留."""
     base, sep, query = path.partition("?")
+    for prefix in MASK_CREDENTIAL_PATH_PREFIXES:
+        if base.startswith(prefix):
+            segment, slash, tail = base[len(prefix) :].partition("/")
+            if segment:
+                base = f"{prefix}{MASK}{slash}{tail}"
+            break
     if not sep or not base.startswith(MASK_PATH_PREFIXES):
-        return path
+        return f"{base}?{query}" if sep else base
     kept = []
     for chunk in query.split("&"):
         key, key_sep, _value = chunk.partition("=")
