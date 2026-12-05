@@ -3,6 +3,7 @@
 import asyncio
 import json
 import secrets
+import sqlite3
 from datetime import datetime, timezone
 
 import pymysql
@@ -80,7 +81,7 @@ def create_webhook(
                 (req.name, encrypted_token, req.bot_id, 1),
             )
             return ok(data={"token": token}, message=f"Webhook '{req.name}' 已创建")
-        except pymysql.err.IntegrityError as e:
+        except (pymysql.err.IntegrityError, sqlite3.IntegrityError) as e:
             raise ConflictError(
                 f"Webhook '{req.name}' 已存在",
                 error_key="errors.webhook_already_exists",
@@ -123,7 +124,7 @@ def update_webhook(
             if result.rowcount == 0:
                 raise NotFoundError("Webhook 不存在", error_key="errors.webhook_not_found")
             return ok(message="Webhook 已更新")
-        except pymysql.err.IntegrityError as e:
+        except (pymysql.err.IntegrityError, sqlite3.IntegrityError) as e:
             raise ConflictError(
                 f"Webhook '{req.name}' 已存在",
                 error_key="errors.webhook_already_exists",

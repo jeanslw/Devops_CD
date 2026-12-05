@@ -14,6 +14,7 @@
     python -m pytest backend/tests/test_oidc_login.py -q
 """
 
+import inspect
 import os
 import sys
 import time
@@ -457,12 +458,35 @@ class TestOidcRoutes(_OidcSettingsMixin, unittest.TestCase):
 
     def test_invalid_grant_restarts_once_then_stops(self):
         err = oidc_router.oidc.OidcError("授权码无效或已过期（invalid_grant）", status_code=400, invalid_grant=True)
+        with patch.object(
+            oidc_router.oidc, "authorize_url", return_value="https://glue.example.com/oauth/authorize"
+        ) as url:
+            first_start = oidc_router.start(_req(), db=self.db)
+        first_state, first_nonce = url.call_args.args
+        first_cookie = f"{first_state}.{first_nonce}.0"
         with patch.object(oidc_router.oidc, "exchange_code", side_effect=err):
-            first = self._callback(code="c1", state="st-1")
-            second = self._callback(code="c1", state="st-1", retry="1")
+            first = oidc_router.callback(
+                request=_req({"cd_oidc_state": first_cookie}), db=self.db, code="c1", state=first_state
+            )
         self.assertEqual(first.status_code, 302)
         self.assertEqual(first.headers["location"], "/api/auth/oidc/start?retry=1")
-        self.assertEqual(second.status_code, 400)  # 已重试过:返回 400 而不是无限跳转
+
+        with patch.object(
+            oidc_router.oidc, "authorize_url", return_value="https://glue.example.com/oauth/authorize"
+        ) as url:
+            second_start = oidc_router.start(_req(), db=self.db, retry="1")
+        second_state, second_nonce = url.call_args.args
+        second_cookie = f"{second_state}.{second_nonce}.1"
+        self.assertIn(second_cookie, second_start.headers["set-cookie"])
+        with patch.object(oidc_router.oidc, "exchange_code", side_effect=err):
+            second = oidc_router.callback(
+                request=_req({"cd_oidc_state": second_cookie}), db=self.db, code="c1", state=second_state
+            )
+        self.assertEqual(second.status_code, 400)
+
+    def test_callback_has_no_retry_query_param(self):
+        """重试标记只认 state cookie,回调不接收 retry query 参数."""
+        self.assertNotIn("retry", inspect.signature(oidc_router.callback).parameters)
 
     def test_gate_failure_blocks_callback_before_credentials(self):
         self.db.cd_missing_tables.return_value = ["cd_sessions"]

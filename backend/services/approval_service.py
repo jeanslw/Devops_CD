@@ -579,8 +579,32 @@ def run_approval(db, approval_id: int, user: dict, callback=None) -> dict:
     return result
 
 
+def _converge_terminal_approvals(db) -> tuple[int, int]:
+    """按关联部署记录终态收敛 deploying 审批单,返回 (deployed, failed) 数量."""
+    with db.conn() as conn:
+        cur = conn.execute(
+            "UPDATE cd_approvals SET status=?, updated_at=?, deploy_id=("
+            "SELECT id FROM cd_deploy_logs WHERE approval_id=cd_approvals.id AND status='ok' ORDER BY id DESC LIMIT 1) "
+            "WHERE status=? "
+            "AND NOT EXISTS (SELECT 1 FROM cd_deploy_logs WHERE approval_id=cd_approvals.id AND status='running') "
+            "AND id IN (SELECT approval_id FROM cd_deploy_logs WHERE approval_id>0 AND status='ok')",
+            (DEPLOYED, _now(), DEPLOYING),
+        )
+        converged_deployed = getattr(cur, "rowcount", 0) or 0
+        cur = conn.execute(
+            "UPDATE cd_approvals SET status=?, updated_at=?, deploy_id=("
+            "SELECT id FROM cd_deploy_logs WHERE approval_id=cd_approvals.id AND status='failed' ORDER BY id DESC LIMIT 1) "
+            "WHERE status=? "
+            "AND NOT EXISTS (SELECT 1 FROM cd_deploy_logs WHERE approval_id=cd_approvals.id AND status='running') "
+            "AND id IN (SELECT approval_id FROM cd_deploy_logs WHERE approval_id>0 AND status='failed')",
+            (FAILED, _now(), DEPLOYING),
+        )
+        converged_failed = getattr(cur, "rowcount", 0) or 0
+    return converged_deployed, converged_failed
+
+
 def recover_on_startup(db):
-    """进程重启恢复:清僵尸 running 部署锁 + deploying 审批单按关联部署记录的实际状态收敛.
+    """进程重启恢复:清僵尸 running 部署锁 + deploying 审批单收敛/回退.
 
     - 关联部署记录已终态(ok/failed)→ 审批单收敛到对应终态(deployed/failed,含 deploy_id 回填),
       覆盖"部署记录已写终态但审批单还没更新"的崩溃窗口;
@@ -590,21 +614,8 @@ def recover_on_startup(db):
     from backend.deploy_run import recover_stale_running
 
     recovered_logs = recover_stale_running(db)
+    converged_deployed, converged_failed = _converge_terminal_approvals(db)
     with db.conn() as conn:
-        cur = conn.execute(
-            "UPDATE cd_approvals SET status=?, updated_at=?, deploy_id=("
-            "SELECT id FROM cd_deploy_logs WHERE approval_id=cd_approvals.id AND status='ok' ORDER BY id DESC LIMIT 1) "
-            "WHERE status=? AND id IN (SELECT approval_id FROM cd_deploy_logs WHERE approval_id>0 AND status='ok')",
-            (DEPLOYED, _now(), DEPLOYING),
-        )
-        converged_deployed = getattr(cur, "rowcount", 0) or 0
-        cur = conn.execute(
-            "UPDATE cd_approvals SET status=?, updated_at=?, deploy_id=("
-            "SELECT id FROM cd_deploy_logs WHERE approval_id=cd_approvals.id AND status='failed' ORDER BY id DESC LIMIT 1) "
-            "WHERE status=? AND id IN (SELECT approval_id FROM cd_deploy_logs WHERE approval_id>0 AND status='failed')",
-            (FAILED, _now(), DEPLOYING),
-        )
-        converged_failed = getattr(cur, "rowcount", 0) or 0
         cur = conn.execute(
             "UPDATE cd_approvals SET status=?, updated_at=? WHERE status=? "
             "AND NOT EXISTS (SELECT 1 FROM cd_deploy_logs WHERE approval_id=cd_approvals.id AND status='running')",
@@ -617,6 +628,33 @@ def recover_on_startup(db):
     if recovered_logs or recovered_approvals or converged_deployed or converged_failed:
         logger.info(
             "startup recovery: interrupted_deploys=%s, approvals_reset_to_approved=%s, "
+            "approvals_converged_deployed=%s, approvals_converged_failed=%s",
+            recovered_logs,
+            recovered_approvals,
+            converged_deployed,
+            converged_failed,
+        )
+
+
+def recover_terminal_approvals(db):
+    """定时巡检:清僵尸锁 + 收敛/回退崩溃单据,不碰活跃执行."""
+    from backend.deploy_run import recover_stale_running
+
+    recovered_logs = recover_stale_running(db)
+    converged_deployed, converged_failed = _converge_terminal_approvals(db)
+    with db.conn() as conn:
+        cur = conn.execute(
+            "UPDATE cd_approvals SET status=?, updated_at=? WHERE status=? "
+            "AND EXISTS (SELECT 1 FROM cd_deploy_logs WHERE approval_id=cd_approvals.id AND status='interrupted')",
+            (APPROVED, _now(), DEPLOYING),
+        )
+        recovered_approvals = getattr(cur, "rowcount", 0) or 0
+        conn.execute(
+            "UPDATE cd_deploy_logs SET status='pending', lock_key=NULL WHERE approval_id>0 AND status='interrupted'"
+        )
+    if recovered_logs or recovered_approvals or converged_deployed or converged_failed:
+        logger.info(
+            "terminal recovery: interrupted_deploys=%s, approvals_reset_to_approved=%s, "
             "approvals_converged_deployed=%s, approvals_converged_failed=%s",
             recovered_logs,
             recovered_approvals,
@@ -758,7 +796,7 @@ def _sched_run_loop():
                 try:
                     db = Database()
                     run_due_scheduled(db)
-                    recover_on_startup(db)
+                    recover_terminal_approvals(db)
                 finally:
                     release(Database(), "scheduled_executor")
         except Exception:
