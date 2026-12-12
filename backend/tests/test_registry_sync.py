@@ -138,7 +138,7 @@ class RegistrySyncTestCase(unittest.TestCase):
             result = self.svc.sync_all()
         self.assertFalse(result["ok"])
         self.assertEqual(result["error_key"], "errors.harbor_unavailable")
-        self.assertIn("不可达", result["error"])
+        self.assertIn("unreachable", result["error"].lower())
         # 关键回归:不能出现"成功 + 0 条"这种把故障伪装成完成的结果
         self.assertNotIn("total", result)
 
@@ -166,7 +166,7 @@ class RegistrySyncTestCase(unittest.TestCase):
             result = self.svc.sync_all()
         self.assertFalse(result["ok"])
         self.assertEqual(result["error_key"], "errors.registry_permission_denied")
-        self.assertIn("查询权限", result["error"])
+        self.assertIn("query permission", result["error"].lower())
         self.assertNotIn("total", result)
 
     def test_sync_for_project_reports_permission_denied(self):
@@ -513,7 +513,7 @@ class RegistrySyncTestCase(unittest.TestCase):
             registry_service, "registry_capabilities", return_value={"scan": True, "size": True, "push_time": True}
         ):
             result = self.svc.get_scan_report(repo_id, "no-such-tag")
-        self.assertIn("Tag 不存在", result["error"])
+        self.assertIn("tag not found", result["error"].lower())
 
     def test_scan_report_falls_back_to_db_summary(self):
         """Harbor 实时详情取不到(该 Tag 从未扫描)→ 回退数据库汇总,报告仍能显示"""
@@ -588,8 +588,8 @@ class RegistrySyncTestCase(unittest.TestCase):
         ):
             registry_service._sync_worker(lambda: self.db, 1)
         joined = "\n".join(logs.output)
-        self.assertIn("定时同步中止", joined)
-        self.assertNotIn("定时同步完成", joined)
+        self.assertIn("scheduled sync aborted", joined.lower())
+        self.assertNotIn("scheduled sync complete", joined.lower())
 
     def test_sync_repo_ingests_registry_v2_shaped_artifacts(self):
         """registry:2 形态的 artifact(digest / size_bytes / push_time 全空)经真实

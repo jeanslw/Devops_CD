@@ -37,8 +37,8 @@ def validate_tag(tag: str) -> str:
     """
     if not isinstance(tag, str) or not _TAG_RE.match(tag):
         raise InvalidTag(
-            "非法镜像 tag：仅允许字母、数字、下划线、点、连字符（1-128 位，"
-            "须以字母/数字/下划线开头），符合 OCI/Docker tag 规范"
+            "Invalid image tag: only letters, digits, underscores, dots and hyphens (1-128 characters, "
+            "starting with a letter, digit or underscore) are allowed, per the OCI/Docker tag specification"
         )
     return tag
 
@@ -62,8 +62,8 @@ def _write_ssh_key_temp(ssh_key: str) -> str:
             os.chmod(tmp_file, 0o600)
             return tmp_file
         except OSError as e:
-            logger.warning("临时密钥文件写入失败(dir=%s): %s", d, e)
-    raise KnownHostsError("临时密钥文件写入失败(本地权限不足)")
+            logger.warning("Failed to write temporary key file (dir=%s): %s", d, e)
+    raise KnownHostsError("Failed to write temporary key file (local permission denied)")
 
 
 def _known_hosts_file() -> str:
@@ -73,13 +73,15 @@ def _known_hosts_file() -> str:
         os.makedirs(home_dir, exist_ok=True)
         return os.path.join(home_dir, "known_hosts")
     except OSError as e:
-        logger.warning("known_hosts 主目录不可写(%s),回退项目内 .cd_service: %s", home_dir, e)
+        logger.warning(
+            "Home known_hosts directory not writable (%s); falling back to project .cd_service: %s", home_dir, e
+        )
     proj_dir = _project_cd_service()
     try:
         os.makedirs(proj_dir, exist_ok=True)
     except OSError as e:
         raise KnownHostsError(
-            f"known_hosts 目录均不可写:主目录({home_dir})与项目目录({proj_dir}),请检查本地写权限"
+            f"Neither known_hosts directory is writable: home ({home_dir}) and project ({proj_dir}); check local write permissions"
         ) from e
     return os.path.join(proj_dir, "known_hosts")
 
@@ -102,7 +104,7 @@ def _save_first_host_key(host: str, port: int, timeout: int) -> None:
         transport.start_client(timeout=timeout)
         key = transport.get_remote_server_key()
         if not key:
-            raise RuntimeError("无法获取远端 SSH 主机密钥")
+            raise RuntimeError("Could not retrieve the remote SSH host key")
 
         kh_file = _known_hosts_file()
         client = paramiko.SSHClient()
@@ -116,7 +118,7 @@ def _save_first_host_key(host: str, port: int, timeout: int) -> None:
         try:
             client.save_host_keys(kh_file)
         except OSError as e:
-            raise KnownHostsError(f"known_hosts 写入失败(权限不足或磁盘问题): {e}") from e
+            raise KnownHostsError(f"known_hosts write failed (permission or disk issue): {e}") from e
         client.close()
     finally:
         if transport is not None:
@@ -160,7 +162,7 @@ def trust_ssh_host(
         sock = None
 
         if not key:
-            raise RuntimeError("无法获取远端 SSH 主机密钥")
+            raise RuntimeError("Could not retrieve the remote SSH host key")
 
         fp = sha256(key.asbytes()).digest()
         fingerprint = base64.b64encode(fp).decode().rstrip("=")
@@ -178,11 +180,12 @@ def trust_ssh_host(
         try:
             client.save_host_keys(kh_file)
         except OSError as e:
-            raise KnownHostsError(f"known_hosts 写入失败(权限不足或磁盘问题): {e}") from e
+            raise KnownHostsError(f"known_hosts write failed (permission or disk issue): {e}") from e
         client.close()
 
         # 步骤 3:有凭据则顺便验证可连通;失败只记警告(信任本身已成功)
         warning = ""
+        warning_key = ""
         if ssh_key or password:
             try:
                 connect_kwargs = {
@@ -207,44 +210,60 @@ def trust_ssh_host(
             except Exception as e:
                 if isinstance(e, paramiko.AuthenticationException):
                     logger.warning("trust_ssh_host: credential check failed (auth) for %s@%s:%s", username, host, port)
-                    warning = "（主机密钥已保存，但凭据验证失败，请检查用户名/密码/密钥）"
+                    warning = (
+                        " (host key saved, but credential verification failed; check the username, password or key)"
+                    )
+                    warning_key = "errors.trustCredentialCheckFailed"
                 elif isinstance(e, KnownHostsError):
                     logger.error(
                         "trust_ssh_host: local temp key write failed for %s@%s:%s — %s", username, host, port, e
                     )
-                    warning = "（本地临时密钥文件写入失败，权限不足）"
+                    warning = " (local temporary key file write failed; permission denied)"
+                    warning_key = "errors.trustTempKeyWriteFailed"
                 elif isinstance(e, (TimeoutError, OSError)):
                     logger.warning("trust_ssh_host: credential check failed (unreachable) for %s:%s", host, port)
-                    warning = "（主机密钥已保存，但连接验证失败，服务器不可达）"
+                    warning = " (host key saved, but connection verification failed; server unreachable)"
+                    warning_key = "errors.trustUnreachable"
                 else:
                     logger.warning("trust_ssh_host: credential check failed for %s:%s — %s", host, port, e)
-                    warning = "（主机密钥已保存，但连接验证失败，请检查主机可达性及配置）"
+                    warning = " (host key saved, but connection verification failed; check host reachability and configuration)"
+                    warning_key = "errors.trustConnectionCheckFailed"
 
         return {
             "success": True,
             "key_fingerprint": f"SHA256:{fingerprint}",
-            "message": f"已信任主机 {host}:{port}，指纹: SHA256:{fingerprint}{warning}",
+            "message": f"Host {host}:{port} trusted, fingerprint: SHA256:{fingerprint}{warning}",
+            "message_key": "servers.hostTrusted",
+            "message_params": {"host": host, "port": port, "fingerprint": fingerprint, "warning": warning},
+            "warning": warning,
+            "warning_key": warning_key,
         }
     except Exception as e:
         if isinstance(e, paramiko.AuthenticationException):
             logger.warning("SSH trust auth failed: %s@%s:%s", username, host, port)
-            msg = "凭据验证失败，请检查用户名/密码/密钥"
+            msg = "Credential verification failed. Check the username, password or SSH key."
+            msg_key = "errors.ssh_auth_failed"
         elif isinstance(e, (paramiko.SSHException,)):
             logger.warning("SSH trust protocol error: %s:%s — %s", host, port, e)
-            msg = "SSH 协议错误，请检查服务端配置"
+            msg = "SSH protocol error. Check the server configuration."
+            msg_key = "errors.ssh_protocol_error"
         elif isinstance(e, KnownHostsError):
             logger.error("SSH trust failed: local known_hosts error: %s:%s — %s", host, port, e)
-            msg = "本地 known_hosts 写入失败（权限不足），请检查 ~/.cd_service 或项目目录写权限"
+            msg = "Local known_hosts write failed (permission denied); check ~/.cd_service or project directory permissions"
+            msg_key = "errors.knownHostsWriteFailed"
         elif isinstance(e, OSError):
             logger.warning("SSH trust unreachable: %s:%s — %s", host, port, e)
-            msg = "连接失败，请检查主机地址、端口及网络可达性"
+            msg = "Connection failed. Check the host address, port and network reachability."
+            msg_key = "errors.connection_check_failed"
         elif isinstance(e, RuntimeError):
             logger.warning("SSH trust host key failed: %s:%s — %s", host, port, e)
-            msg = "主机密钥获取失败，请检查服务端 SSH 服务状态"
+            msg = "Failed to retrieve the host key. Check the server SSH service."
+            msg_key = "errors.hostKeyFetchFailed"
         else:
             logger.error("SSH host trust failed", exc_info=e)
-            msg = "连接失败，请检查主机配置"
-        return {"success": False, "message": msg}
+            msg = "Connection failed. Check the host configuration."
+            msg_key = "errors.connection_failed_check"
+        return {"success": False, "message": msg, "message_key": msg_key}
     finally:
         if tmp_file:
             with suppress(FileNotFoundError):
@@ -391,20 +410,20 @@ def _select_container_cli(flags: dict[str, str], preferred: str = "") -> str:
     has_podman = flags.get("CD_ENGINE_PODMAN") == "1"
     preferred = (preferred or "").strip().lower()
     if preferred and preferred not in ("docker", "podman"):
-        raise RuntimeError(f"未知容器引擎类型: {preferred}")
+        raise RuntimeError(f"Unknown container engine type: {preferred}")
     if preferred == "docker" and not has_docker:
-        raise RuntimeError("目标机 docker 不可用")
+        raise RuntimeError("Target host docker is unavailable")
     if preferred == "podman" and not has_podman:
-        raise RuntimeError("目标机 podman 不可用")
+        raise RuntimeError("Target host podman is unavailable")
     if preferred:
         return preferred
     if has_docker and has_podman:
-        raise RuntimeError("目标机同时存在 docker 与 podman，请在服务器类型中明确指定")
+        raise RuntimeError("Both docker and podman are available on the target; select the server type explicitly")
     if has_docker:
         return "docker"
     if has_podman:
         return "podman"
-    raise RuntimeError("目标机未发现可用的 docker 或 podman")
+    raise RuntimeError("No docker or podman engine was detected on the target host")
 
 
 def detect_container_cli(ssh, preferred: str = "") -> str:
@@ -422,14 +441,14 @@ def detect_container_engine(ssh, preferred: str = "") -> ContainerEngine:
         elif flags.get("CD_COMPOSE_V2") == "1":
             compose = "docker compose"
         else:
-            raise RuntimeError("目标机未安装 docker-compose 或 docker compose")
+            raise RuntimeError("Target host has neither docker-compose nor docker compose installed")
     else:
         if flags.get("CD_COMPOSE_PODMAN") == "1":
             compose = "podman compose"
         elif flags.get("CD_COMPOSE_PODMAN_BIN") == "1":
             compose = "podman-compose"
         else:
-            raise RuntimeError("目标机未安装 podman compose 提供者或 podman-compose")
+            raise RuntimeError("Target host has no podman compose provider or podman-compose installed")
     return ContainerEngine(cli=cli, compose=compose)
 
 
@@ -468,7 +487,7 @@ def retry_idempotent(
             return result
         if attempt < attempts:
             time.sleep(delay)
-    assert last is not None, "retry_idempotent: attempts 必须 >= 1"
+    assert last is not None, "retry_idempotent: attempts must be >= 1"
     return last
 
 

@@ -15,13 +15,13 @@ const routes = [
     path: '/',
     name: 'Home',
     component: () => import('@/views/CiView.vue'),
-    meta: { title: 'CI构建结果' }
+    meta: { titleKey: 'ci.title' }
   },
   {
     path: '/ci-build',
     name: 'CiBuild',
     component: () => import('@/views/CiBuildView.vue'),
-    meta: { title: '构建管理' }
+    meta: { titleKey: 'ciBuild.title' }
   },
   {
     path: '/login',
@@ -32,91 +32,91 @@ const routes = [
     path: '/servers',
     name: 'Servers',
     component: () => import('@/views/ServersView.vue'),
-    meta: { title: '服务器管理' }
+    meta: { titleKey: 'sidebar.servers' }
   },
   {
     path: '/deploy/ssh',
     name: 'SshDeploy',
     component: () => import('@/views/SshDeployView.vue'),
-    meta: { title: '部署到单机' }
+    meta: { titleKey: 'sidebar.sshDeploy' }
   },
   {
     path: '/deploy/docker',
     name: 'DockerDeploy',
     component: () => import('@/views/DockerDeployView.vue'),
-    meta: { title: '部署到容器' }
+    meta: { titleKey: 'sidebar.dockerDeploy' }
   },
   {
     path: '/deploy/k8s',
     name: 'K8sDeploy',
     component: () => import('@/views/K8sDeployView.vue'),
-    meta: { title: '部署到K8S' }
+    meta: { titleKey: 'sidebar.k8sDeploy' }
   },
   {
     path: '/shell',
     name: 'Shell',
     component: () => import('@/views/ShellView.vue'),
-    meta: { title: 'Web Shell' }
+    meta: { titleKey: 'sidebar.webShell' }
   },
   {
     path: '/logs',
     name: 'Logs',
     component: () => import('@/views/LogsView.vue'),
-    meta: { title: '部署记录' }
+    meta: { titleKey: 'sidebar.deployLogs' }
   },
   {
     path: '/approvals',
     name: 'Approvals',
     component: () => import('@/views/ApprovalsView.vue'),
-    meta: { title: '审批中心' }
+    meta: { titleKey: 'approvals.title' }
   },
   {
     path: '/registry',
     name: 'Registry',
     component: () => import('@/views/RegistryView.vue'),
-    meta: { title: '镜像仓库' }
+    meta: { titleKey: 'registry.title' }
   },
   {
     path: '/monitor/app',
     name: 'MonitorApp',
     component: () => import('@/views/MonitorAppView.vue'),
-    meta: { title: '应用资源' }
+    meta: { titleKey: 'monitor.appTitle' }
   },
   {
     path: '/monitor/system',
     name: 'MonitorSystem',
     component: () => import('@/views/MonitorSystemView.vue'),
-    meta: { title: '系统资源' }
+    meta: { titleKey: 'monitor.sysTitle' }
   },
   {
     path: '/bots',
     name: 'Bots',
     component: () => import('@/views/BotListView.vue'),
-    meta: { title: '通知管理' }
+    meta: { titleKey: 'bots.title' }
   },
   {
     path: '/webhooks',
     name: 'Webhooks',
     component: () => import('@/views/WebhookView.vue'),
-    meta: { title: 'Webhook接收' }
+    meta: { titleKey: 'webhooks.title' }
   },
   {
     path: '/bots/create',
     name: 'BotCreate',
     component: () => import('@/views/BotCreateView.vue'),
-    meta: { title: '新建通知', admin: true }
+    meta: { titleKey: 'route.botCreate', admin: true }
   },
   {
     path: '/alerts',
     name: 'Alerts',
     component: () => import('@/views/AlertRulesView.vue'),
-    meta: { title: '告警规则' }
+    meta: { titleKey: 'alerts.title' }
   },
   {
     path: '/custom-monitors',
     name: 'CustomMonitors',
     component: () => import('@/views/CustomMonitorsView.vue'),
-    meta: { title: '自定义资源' }
+    meta: { titleKey: 'customMonitor.title' }
   },
   {
     path: '/401',

@@ -57,7 +57,8 @@ If you plan to implement a major feature or refactor, please **discuss it in an 
 ### 3. Write Code
 - **Coding style**: Python code follows **ruff** (`ruff check .`); the config lives in `pyproject.toml`. Keep lines within reason (120 chars where practical).
 - **Testing**: Add or update unit tests under `backend/tests/` and run them with `python -m pytest backend/tests`.
-- **i18n**: User-facing log messages use the `S("deploy_log.xxx")` helper and must have both `en` and `zh` entries in `frontend/src/locales/`.
+- **i18n**: User-facing text uses translation keys with both `en` and `zh` entries in `frontend/src/locales/`. Deploy logs use the `S("deploy_log.xxx")` helper; API responses carry `message_key`/`message_params`, `detail_key`/`detail_params`, `error_key`/`error_params` or `hint_key`/`hint_params` and the frontend translates them.
+- **Text language**: Server logs, print output, console debug output, startup checks and CI scripts use English.
 - **Documentation**: Your contribution must include or update relevant documentation:
     - Update usage instructions in `README.md` / `README_ZH-CN.md` or under `docs/`.
     - If it's a new API endpoint, update the OpenAPI / endpoint list in the manuals.

@@ -76,7 +76,7 @@ class K8sDeployer(Deployer):
                         return DeployResult(
                             image=image,
                             status="failed",
-                            output=f"YAML [{target.path}] 中未找到 Deployment 定义",
+                            output=f"No Deployment definition found in YAML [{target.path}]",
                         )
                     if filter_name != deploy_name:
                         self._log(
@@ -94,15 +94,17 @@ class K8sDeployer(Deployer):
                         return DeployResult(
                             image=image,
                             status="failed",
-                            output=f"kubectl set image 需要集群中已存在 Deployment [{deploy_name}]，"
-                            + "当前未找到。请先用 YAML 方式首次部署。",
+                            output=f"kubectl set image requires an existing Deployment [{deploy_name}] in the cluster; "
+                            + "none was found. Deploy with YAML first.",
                         )
 
                 ns_flag = f"-n {shlex.quote(namespace)}" if namespace else ""
 
                 self._log(callback, S("deploy_log.current_version"))
                 before = _kubectl_pods(ssh, deploy_name, namespace)
-                before_text = f"当前运行版本:\n{before}" if before.strip() else "当前运行版本: (无)"
+                before_text = (
+                    f"Current running version:\n{before}" if before.strip() else "Current running version: (none)"
+                )
                 before_pods = {b.split()[0] for b in before.split("\n") if b.strip()} if before else set()
 
                 if before.strip():
@@ -160,19 +162,19 @@ class K8sDeployer(Deployer):
                     running_count = sum(1 for line in after.split("\n") if "Running" in line)
                     self._log(callback, S("deploy_log.verify_ok"))
                     output = (
-                        f"{before_text}\n\n开始部署:\n"
+                        f"{before_text}\n\nStarting deployment:\n"
                         + "\n".join(deploy_log)
-                        + f"\n\n{rollout_output}\n\n部署后运行版本:\n{after}"
-                        + f"\n\n已部署: {running_count} 个 Running Pod\n\n验证部署: ✅ 部署成功！"
+                        + f"\n\n{rollout_output}\n\nRunning version after deployment:\n{after}"
+                        + f"\n\nDeployed: {running_count} Running Pod(s)\n\nVerification: ✅ Deployment succeeded!"
                     )
                     return DeployResult(image=image, status="ok", output=output[: settings.log_truncate_chars])
                 else:
                     self._log(callback, S("deploy_log.verify_fail_timeout"))
                     output = (
-                        f"{before_text}\n\n开始部署:\n"
+                        f"{before_text}\n\nStarting deployment:\n"
                         + "\n".join(deploy_log)
-                        + f"\n\n{rollout_output}\n\n部署后运行版本:\n{after}"
-                        + "\n\n验证部署: ❌ 部署失败！"
+                        + f"\n\n{rollout_output}\n\nRunning version after deployment:\n{after}"
+                        + "\n\nVerification: ❌ Deployment failed!"
                     )
                     return DeployResult(image=image, status="failed", output=output[: settings.log_truncate_chars])
         except Exception as e:

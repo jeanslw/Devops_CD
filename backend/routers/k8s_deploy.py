@@ -285,7 +285,7 @@ def deploy_k8s(
         return {
             "pending": True,
             "approval_id": gate["approval_id"],
-            "message": gate.get("message", "部署已提交审批"),
+            "message": gate.get("message", "Deployment submitted for approval"),
             "scheduled": gate.get("scheduled", False),
         }
     image, project_key, project_short, artifact_digest = _resolve_image(db, req)

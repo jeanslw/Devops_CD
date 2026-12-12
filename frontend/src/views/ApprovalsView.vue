@@ -224,7 +224,7 @@ import { useI18n } from 'vue-i18n'
 import { toLocalDisplay } from '@/utils/time.js'
 import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
-import { useError } from '@/composables/useError'
+import { useError, apiMessage } from '@/composables/useError'
 import { approvalUrl } from '@/utils/approvalTarget'
 
 const auth = useAuth()
@@ -312,7 +312,7 @@ async function doApprove() {
   const r = await fetch(`/api/approvals/${a.id}/approve`, { method: 'POST', headers: auth.A() })
   if (auth.handle401(r)) return
   const d = await r.json()
-  if (d.success) toast(d.message || t('approvals.approveSuccess'), true)
+  if (d.success) toast(apiMessage(d, 'approvals.approveSuccess'), true)
   else await showError(d)
   approveTarget.value = null
   load()

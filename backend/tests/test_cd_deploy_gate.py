@@ -232,7 +232,7 @@ class TestIntegrationStateReadsContract(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 503)
         self.assertEqual(ctx.exception.error_key, "errors.cd_not_enabled")
         self.assertEqual(ctx.exception.error_params["service"], "cd")
-        self.assertIn("集成服务", ctx.exception.message)
+        self.assertIn("not enabled", ctx.exception.message.lower())
 
     def test_contract_table_without_row_means_disabled(self):
         _write_contract(self.db_path, with_row=False)
@@ -306,7 +306,7 @@ class TestIntegrationStateReadsContract(unittest.TestCase):
         with self.assertRaises(AppException) as ctx:
             cd_deploy_gate(db)
         self.assertEqual(ctx.exception.error_key, "errors.cd_not_deployed")
-        self.assertIn("manual", ctx.exception.message)
+        self.assertIn("manual", ctx.exception.message.lower())
 
 
 class TestMysqlProvisionMatrix(unittest.TestCase):
@@ -470,17 +470,17 @@ class TestMysqlMigrationErrors(unittest.TestCase):
 
     def test_verify_lock_schema_requires_column(self):
         conn = self._Conn(column_rows=[])
-        with self.assertRaisesRegex(RuntimeError, "缺少关键列"):
+        with self.assertRaisesRegex(RuntimeError, "missing a required column"):
             self._db()._verify_mysql_lock_schema(conn)
 
     def test_verify_lock_schema_requires_index(self):
         conn = self._Conn(index_rows=[])
-        with self.assertRaisesRegex(RuntimeError, "缺少关键索引"):
+        with self.assertRaisesRegex(RuntimeError, "missing a required index"):
             self._db()._verify_mysql_lock_schema(conn)
 
     def test_verify_lock_schema_requires_unique_index(self):
         conn = self._Conn(index_rows=[{"non_unique": 1}])
-        with self.assertRaisesRegex(RuntimeError, "不是唯一索引"):
+        with self.assertRaisesRegex(RuntimeError, "is not unique"):
             self._db()._verify_mysql_lock_schema(conn)
 
 
@@ -503,7 +503,7 @@ class TestDeployHintMatchesProvision(unittest.TestCase):
 
     def test_auto_hint_says_restart(self):
         hint = cd_deploy_hint("mysql", "auto")
-        self.assertIn("重启", hint)
+        self.assertIn("restart", hint.lower())
         self.assertNotIn("init_mysql.sql", hint)
 
     def test_manual_hint_points_to_script_for_mysql(self):
@@ -512,15 +512,15 @@ class TestDeployHintMatchesProvision(unittest.TestCase):
     def test_manual_hint_never_tells_sqlite_to_import_mysql_script(self):
         """manual + SQLite 是本地库文件:不能叫用户去导入 MySQL 脚本(错误运维指令)."""
         hint = cd_deploy_hint("sqlite", "manual")
-        self.assertIn("manual", hint)
+        self.assertIn("manual", hint.lower())
         self.assertNotIn("init_mysql.sql", hint)
 
     def test_legacy_call_without_provision_keeps_driver_wording(self):
-        self.assertIn("重启", cd_deploy_hint("sqlite"))
+        self.assertIn("restart", cd_deploy_hint("sqlite").lower())
         self.assertIn("init_mysql.sql", cd_deploy_hint("mysql"))
 
     def test_not_enabled_hint_points_to_ci_console(self):
-        self.assertIn("集成服务", cd_not_enabled_hint())
+        self.assertIn("integration services", cd_not_enabled_hint().lower())
 
     def test_gate_message_follows_provision(self):
         """闸门消息 = 中性描述 + 缺失表 + 按 provision 的动作;error_params 仍只给表名(前端 i18n 插值)."""
@@ -668,7 +668,7 @@ class TestRequestGateBlocksOperations(unittest.TestCase):
             cfg.db_path = original
         self.assertEqual(ctx.exception.status_code, 503)
         # auto 模式的补表动作是"重启自动建表",不能告诉用户去导入 MySQL 脚本
-        self.assertIn("重启", str(ctx.exception.detail))
+        self.assertIn("restart", str(ctx.exception.detail).lower())
         self.assertNotIn("init_mysql.sql", str(ctx.exception.detail))
 
     def test_webshell_hint_follows_manual_provision(self):
@@ -685,7 +685,7 @@ class TestRequestGateBlocksOperations(unittest.TestCase):
             cfg.db_path = original
         self.assertEqual(ctx.exception.status_code, 503)
         detail = str(ctx.exception.detail)
-        self.assertIn("manual", detail)
+        self.assertIn("manual", detail.lower())
         self.assertIn("Devops-Glue", detail)
         self.assertNotIn("init_mysql.sql", detail, "SQLite 用户不该被指去导入 MySQL 脚本")
 

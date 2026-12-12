@@ -330,30 +330,30 @@ def guidance(registry: str, cli: str = "docker", reason: str = "") -> str:
     if (cli or "").strip().lower() == "podman":
         lines = [
             f"[plain-HTTP registry] target podman does not allow {registry}.",
-            f"目标机 podman 未放行明文 HTTP 仓库 {registry}:请配置 registries.conf 后重新拉取.",
+            f"Target podman does not allow plain HTTP registry {registry}; configure registries.conf and pull again.",
         ]
         if reason:
-            lines.append(f"原因 / reason: {reason}")
+            lines.append(f"Reason: {reason}")
         lines += [
-            "请在目标机编辑用户级配置 ~/.config/containers/registries.conf:",
+            "Edit the user-level config ~/.config/containers/registries.conf on the target host:",
             "  [[registry]]",
             f'  prefix = "{registry}"',
             f'  location = "{registry}"',
             "  insecure = true",
-            f"  复验:podman pull {registry}/<repo>:<tag>",
-            "REGISTRY_INSECURE_AUTO=true 时 CD 备份该文件并追加上述块,无需重启服务.",
+            f"  Verify: podman pull {registry}/<repo>:<tag>",
+            "With REGISTRY_INSECURE_AUTO=true, CD backs up the file and appends the block above; no service restart needed.",
         ]
         return "\n".join(lines)
 
     lines = [
         f"[plain-HTTP registry] target docker daemon does not allow {registry}.",
-        f"目标机 dockerd 未放行明文 HTTP 仓库 {registry}:未列入 insecure-registries 的仓库只尝试 HTTPS,拉取必然失败.",
+        f"Target dockerd does not allow plain HTTP registry {registry}; registries not in insecure-registries are tried over HTTPS only and will fail.",
     ]
     if reason:
-        lines.append(f"原因 / reason: {reason}")
+        lines.append(f"Reason: {reason}")
     lines += [
-        f"请在目标机({registry} 所在的 docker 宿主机,需 root/sudo)执行:",
-        "  1) 合并配置(保留 daemon.json 原有内容):",
+        f"Run the following on the target host (the docker host for {registry}, requires root/sudo):",
+        "  1) Merge configuration (preserve existing daemon.json content):",
         "     sudo python3 - <<'PY'",
         "     import json, os, shutil",
         f'     p = "{DAEMON_JSON}"',
@@ -367,11 +367,11 @@ def guidance(registry: str, cli: str = "docker", reason: str = "") -> str:
         '     cfg["insecure-registries"] = inc',
         '     with open(p, "w") as f: json.dump(cfg, f, indent=2)',
         "     PY",
-        "  2) 生效(reload 对 insecure-registries 的支持随 docker 版本而异,不生效即 restart;restart 会重启该机所有容器):",
+        "  2) Apply (reload support for insecure-registries varies by docker version; restart if reload is ineffective; restart will restart all containers on the host):",
         "     sudo systemctl reload docker || sudo systemctl restart docker",
-        f"  3) 复验:docker pull {registry}/<repo>:<tag>",
-        "另一条路:给仓库加 TLS(契约 registry_url 下发 https://)后重新部署,CD 侧无需任何配置.",
-        f"如需 CD 自动完成 1)/2)(需目标机 root,且会重启 dockerd),置 REGISTRY_INSECURE_AUTO=true 后重新部署.",
+        f"  3) Verify: docker pull {registry}/<repo>:<tag>",
+        "Alternative: add TLS to the registry (contract registry_url provides https://) and redeploy; no CD configuration needed.",
+        f"To let CD perform steps 1)/2) automatically (requires target host root and restarts dockerd), set REGISTRY_INSECURE_AUTO=true and redeploy.",
     ]
     return "\n".join(lines)
 
@@ -393,7 +393,7 @@ def _ensure_docker_insecure_registry(ssh, registry: str, allow_auto: bool) -> In
             detail=guidance(
                 registry,
                 cli="docker",
-                reason=f"{DAEMON_JSON} 不是合法 JSON 对象,已放弃自动改写以免破坏人工配置",
+                reason=f"{DAEMON_JSON} is not a valid JSON object; automatic rewrite skipped to preserve manual configuration",
             ),
         )
 
@@ -407,7 +407,9 @@ def _ensure_docker_insecure_registry(ssh, registry: str, allow_auto: bool) -> In
         return InsecureCheckResult(
             ok=False,
             auto_fixed=False,
-            detail=guidance(registry, cli="docker", reason=f"写入 {DAEMON_JSON} 失败(需 root/sudo):{err or out}"),
+            detail=guidance(
+                registry, cli="docker", reason=f"Failed to write {DAEMON_JSON} (requires root/sudo): {err or out}"
+            ),
         )
     logger.info("daemon.json updated for insecure registry %s (backup: %s)", registry, DAEMON_BACKUP)
 
@@ -416,7 +418,9 @@ def _ensure_docker_insecure_registry(ssh, registry: str, allow_auto: bool) -> In
         return InsecureCheckResult(
             ok=False,
             auto_fixed=True,
-            detail=guidance(registry, cli="docker", reason=f"配置已写入但重载 dockerd 失败:{err or out}"),
+            detail=guidance(
+                registry, cli="docker", reason=f"Configuration written but dockerd reload failed: {err or out}"
+            ),
         )
     return InsecureCheckResult(ok=True, auto_fixed=True, detail="")
 
@@ -440,7 +444,7 @@ def _ensure_podman_insecure_registry(ssh, registry: str, allow_auto: bool) -> In
         return InsecureCheckResult(
             ok=False,
             auto_fixed=False,
-            detail=guidance(registry, cli="podman", reason=f"写入 {_REGISTRIES_USER} 失败:{err or out}"),
+            detail=guidance(registry, cli="podman", reason=f"Failed to write {_REGISTRIES_USER}: {err or out}"),
         )
     logger.info("registries.conf updated for insecure registry %s (backup: %s)", registry, _REGISTRIES_USER_BACKUP)
     return InsecureCheckResult(ok=True, auto_fixed=True, detail="")

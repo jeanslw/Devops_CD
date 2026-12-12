@@ -96,34 +96,34 @@ def _fetch_discovery() -> dict:
     try:
         resp = _session.get(url, timeout=_HTTP_TIMEOUT)
     except requests.RequestException as exc:
-        raise OidcError(f"无法访问 OIDC discovery：{exc}") from exc
+        raise OidcError(f"Failed to reach OIDC discovery: {exc}") from exc
     if resp.status_code != 200:
-        raise OidcError(f"OIDC discovery 返回 HTTP {resp.status_code}")
+        raise OidcError(f"OIDC discovery returned HTTP {resp.status_code}")
     try:
         data = resp.json()
     except ValueError as exc:
-        raise OidcError("OIDC discovery 响应不是合法 JSON") from exc
+        raise OidcError("OIDC discovery response is not valid JSON") from exc
     if not isinstance(data, dict):
-        raise OidcError("OIDC discovery 响应结构异常")
+        raise OidcError("Unexpected OIDC discovery response structure")
 
     issuer = str(data.get("issuer") or "").rstrip("/")
     if issuer != settings.oidc_issuer:
         logger.error(
-            "OIDC issuer 不一致：discovery=%r，OIDC_ISSUER=%r（请确认配置的是 Glue 对外地址）",
+            "OIDC issuer mismatch: discovery=%r, OIDC_ISSUER=%r (confirm the configured Glue public address)",
             issuer,
             settings.oidc_issuer,
         )
         raise OidcError(
-            f"OIDC issuer 不一致：discovery={issuer!r}，配置={settings.oidc_issuer!r}"
-            "（OIDC_ISSUER 必须与 discovery 的 issuer 完全一致）"
+            f"OIDC issuer mismatch: discovery={issuer!r}, configured={settings.oidc_issuer!r} "
+            "(OIDC_ISSUER must match the discovery issuer exactly)"
         )
 
     missing = [k for k in ("authorization_endpoint", "token_endpoint", "jwks_uri") if not data.get(k)]
     if missing:
-        raise OidcError(f"OIDC discovery 缺少字段：{', '.join(missing)}")
+        raise OidcError(f"OIDC discovery is missing fields: {', '.join(missing)}")
     algs = data.get("id_token_signing_alg_values_supported")
     if isinstance(algs, list) and algs and "RS256" not in algs:
-        raise OidcError(f"OIDC 提供方未声明 RS256 签名算法：{algs}")
+        raise OidcError(f"OIDC provider does not declare the RS256 signing algorithm: {algs}")
     return data
 
 
@@ -146,16 +146,16 @@ def _fetch_jwks() -> dict:
     try:
         resp = _session.get(url, timeout=_HTTP_TIMEOUT)
     except requests.RequestException as exc:
-        raise OidcError(f"无法访问 OIDC JWKS：{exc}") from exc
+        raise OidcError(f"Failed to reach OIDC JWKS: {exc}") from exc
     if resp.status_code != 200:
-        raise OidcError(f"OIDC JWKS 返回 HTTP {resp.status_code}")
+        raise OidcError(f"OIDC JWKS returned HTTP {resp.status_code}")
     try:
         data = resp.json()
     except ValueError as exc:
-        raise OidcError("OIDC JWKS 响应不是合法 JSON") from exc
+        raise OidcError("OIDC JWKS response is not valid JSON") from exc
     keys = data.get("keys") if isinstance(data, dict) else None
     if not isinstance(keys, list) or not keys:
-        raise OidcError("OIDC JWKS 中没有可用公钥")
+        raise OidcError("No usable public key in OIDC JWKS")
     return {"keys": keys}
 
 
@@ -224,15 +224,15 @@ def exchange_code(code: str) -> dict:
             timeout=_HTTP_TIMEOUT,
         )
     except requests.RequestException as exc:
-        raise OidcError(f"token 端点不可达：{exc}") from exc
+        raise OidcError(f"Token endpoint is unreachable: {exc}") from exc
 
     if resp.status_code == 200:
         try:
             payload = resp.json()
         except ValueError as exc:
-            raise OidcError("token 端点响应不是合法 JSON") from exc
+            raise OidcError("Token endpoint response is not valid JSON") from exc
         if not isinstance(payload, dict) or not payload.get("id_token"):
-            raise OidcError("token 端点未返回 id_token（请确认 OIDC_SCOPES 含 openid）")
+            raise OidcError("Token endpoint did not return id_token (confirm OIDC_SCOPES includes openid)")
         return payload
 
     err_code = ""
@@ -241,11 +241,15 @@ def exchange_code(code: str) -> dict:
     except ValueError:
         err_code = ""
     if err_code == "invalid_grant":
-        raise OidcError("授权码无效或已过期（invalid_grant）", status_code=400, invalid_grant=True)
+        raise OidcError("Authorization code is invalid or expired (invalid_grant)", status_code=400, invalid_grant=True)
     if resp.status_code in (400, 401):
-        raise OidcError(f"token 端点拒绝兑换（HTTP {resp.status_code}）：请核对 CD_OIDC_SECRET 与 CD_OIDC_REDIRECT_URI")
+        raise OidcError(
+            f"Token endpoint rejected the exchange (HTTP {resp.status_code}); "
+            "check CD_OIDC_SECRET and CD_OIDC_REDIRECT_URI"
+        )
     raise OidcError(
-        f"token 端点返回 HTTP {resp.status_code}（Devops-Glue 服务端错误，请查看 Glue 容器日志中 /oauth/token 的 ERROR 记录）",
+        f"Token endpoint returned HTTP {resp.status_code} "
+        "(Devops-Glue server error; check /oauth/token ERROR records in the Glue container logs)",
         error_key="errors.sso_upstream_error",
     )
 
@@ -256,33 +260,33 @@ def exchange_code(code: str) -> dict:
 def _verify_signature(header: dict, signature: bytes, signing_input: bytes) -> None:
     """RS256 验签(cryptography 手写,不引 PyJWT)."""
     if header.get("alg") != "RS256":
-        raise OidcError(f"id_token 签名算法不受支持：{header.get('alg')!r}（只接受 RS256）")
+        raise OidcError(f"Unsupported id_token signing algorithm: {header.get('alg')!r} (only RS256 is accepted)")
     kid = header.get("kid")
     key = _find_key(kid) if kid else None
     if key is None:
-        raise OidcError(f"id_token 的 kid={kid!r} 不在 JWKS 中（已刷新一次）")
+        raise OidcError(f"id_token kid={kid!r} is not in JWKS (refreshed once)")
     try:
         n = int.from_bytes(_b64url_decode(key["n"]), "big")
         e = int.from_bytes(_b64url_decode(key["e"]), "big")
         public_key = rsa.RSAPublicNumbers(e, n).public_key()
     except (KeyError, ValueError, TypeError) as exc:
-        raise OidcError("JWKS 公钥结构异常（缺 n/e 或 base64url 非法）") from exc
+        raise OidcError("Unexpected JWKS public key structure (missing n/e or invalid base64url)") from exc
     try:
         public_key.verify(signature, signing_input, padding.PKCS1v15(), hashes.SHA256())
     except InvalidSignature as exc:
-        raise OidcError("id_token 验签失败（签名不匹配）") from exc
+        raise OidcError("id_token signature verification failed (signature mismatch)") from exc
 
 
 def _verify_claims(claims: dict, nonce: str) -> str:
     """校验 iss / aud / exp / iat / nonce,返回 username."""
     iss = str(claims.get("iss") or "").rstrip("/")
     if iss != settings.oidc_issuer:
-        raise OidcError(f"id_token iss 不匹配：{iss!r} != {settings.oidc_issuer!r}")
+        raise OidcError(f"id_token iss mismatch: {iss!r} != {settings.oidc_issuer!r}")
 
     aud = claims.get("aud")
     auds = [aud] if isinstance(aud, str) else list(aud or [])
     if settings.oidc_client_id not in auds:
-        raise OidcError(f"id_token aud 不匹配：{aud!r} 不含 {settings.oidc_client_id!r}")
+        raise OidcError(f"id_token aud mismatch: {aud!r} does not contain {settings.oidc_client_id!r}")
 
     now = time.time()
     skew = settings.oidc_id_token_max_skew
@@ -290,18 +294,18 @@ def _verify_claims(claims: dict, nonce: str) -> str:
         exp = float(claims["exp"])
         iat = float(claims.get("iat", now))
     except (KeyError, TypeError, ValueError) as exc:
-        raise OidcError("id_token 缺少合法的 exp/iat") from exc
+        raise OidcError("id_token is missing a valid exp/iat") from exc
     if now - skew > exp:
-        raise OidcError("id_token 已过期（exp 早于当前时间，超出时钟偏移容忍）")
+        raise OidcError("id_token has expired (exp is earlier than the current time, beyond clock skew tolerance)")
     if iat - skew > now:
-        raise OidcError("id_token 的 iat 在未来（双方时钟偏差超过容忍值）")
+        raise OidcError("id_token iat is in the future (clock skew between parties exceeds tolerance)")
 
     if not nonce or str(claims.get("nonce") or "") != nonce:
-        raise OidcError("id_token nonce 不匹配（可能为重放请求）")
+        raise OidcError("id_token nonce mismatch (possible replay request)")
 
     username = str(claims.get("preferred_username") or claims.get("sub") or "").strip().lower()
     if not username:
-        raise OidcError("id_token 中没有可用的用户名（preferred_username / sub 均为空）")
+        raise OidcError("No usable username in id_token (both preferred_username and sub are empty)")
     return username
 
 
@@ -312,16 +316,16 @@ def verify_id_token(id_token: str, nonce: str) -> str:
     """
     parts = (id_token or "").split(".")
     if len(parts) != 3:
-        raise OidcError("id_token 结构非法（应为 header.payload.signature）")
+        raise OidcError("Malformed id_token structure (expected header.payload.signature)")
     header_b64, payload_b64, signature_b64 = parts
     try:
         header = json.loads(_b64url_decode(header_b64))
         claims = json.loads(_b64url_decode(payload_b64))
         signature = _b64url_decode(signature_b64)
     except (ValueError, TypeError) as exc:
-        raise OidcError("id_token 无法解码（base64url / JSON 非法）") from exc
+        raise OidcError("Cannot decode id_token (invalid base64url or JSON)") from exc
     if not isinstance(header, dict) or not isinstance(claims, dict):
-        raise OidcError("id_token 结构异常（header / payload 不是对象）")
+        raise OidcError("Unexpected id_token structure (header / payload are not objects)")
 
     signing_input = f"{header_b64}.{payload_b64}".encode()
     _verify_signature(header, signature, signing_input)

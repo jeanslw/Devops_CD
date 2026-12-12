@@ -77,7 +77,7 @@ def _parse_scheduled_at(s: str) -> str:
         except ValueError:
             continue
     raise ValidationError(
-        "定时时间格式无效，应为 YYYY-MM-DD HH:MM[:SS]",
+        "Invalid schedule time, expected YYYY-MM-DD HH:MM[:SS]",
         error_key="errors.approval_invalid_schedule",
     )
 
@@ -326,7 +326,7 @@ def _ensure_not_requester(approval: dict, user: dict) -> None:
     current = (user.get("username") or "").strip()
     if requester and current and requester == current:
         raise AppException(
-            "申请人不能审批或驳回自己发起的部署单，请由其他审批人处理",
+            "You cannot approve or reject a deployment request submitted by yourself; ask another approver",
             status_code=403,
             error_key="errors.self_approval_forbidden",
         )
@@ -335,18 +335,22 @@ def _ensure_not_requester(approval: dict, user: dict) -> None:
 def approve(db, approval_id, user: dict) -> dict:
     approval = _get(db, approval_id)
     if not approval:
-        raise NotFoundError("审批单不存在", error_key="errors.approval_not_found")
+        raise NotFoundError("Approval request not found", error_key="errors.approval_not_found")
     _ensure_not_requester(approval, user)
     rule = get_rule(db, approval["project"]) or {}
     if not can_approve(approval, rule, user):
         raise AppException(
-            "无审批权限（需要 cd.deploy.approve 权限、规则内审批人身份或对应审批角色）",
+            "You do not have approval permission (requires cd.deploy.approve, listed approver or matching role)",
             status_code=403,
             error_key="errors.approve_perm_denied",
         )
     ok = _transition(db, approval_id, [PENDING], APPROVED, approver=user.get("username", ""), approved_at=_now())
     if not ok:
-        return {"success": False, "message": "审批单已处理"}
+        return {
+            "success": False,
+            "message": "Request already processed",
+            "message_key": "approvals.alreadyProcessed",
+        }
     sched = (approval.get("scheduled_at") or "").strip()
     _notify_result(db, rule, approval, "approved", approver=user.get("username", ""))
     logger.info(
@@ -358,19 +362,23 @@ def approve(db, approval_id, user: dict) -> dict:
     )
     return {
         "success": True,
-        "message": "已批准，待申请人执行部署" if not sched else f"已批准，定时 {sched} 自动执行",
+        "message": (
+            "Approved, awaiting requester execution" if not sched else f"Approved; scheduled to auto-execute at {sched}"
+        ),
+        "message_key": "approvals.approveSuccess" if not sched else "approvals.approveScheduled",
+        "message_params": {} if not sched else {"time": sched},
     }
 
 
 def reject(db, approval_id, user: dict, note: str = "") -> dict:
     approval = _get(db, approval_id)
     if not approval:
-        raise NotFoundError("审批单不存在", error_key="errors.approval_not_found")
+        raise NotFoundError("Approval request not found", error_key="errors.approval_not_found")
     _ensure_not_requester(approval, user)
     rule = get_rule(db, approval["project"]) or {}
     if not can_approve(approval, rule, user):
         raise AppException(
-            "无审批权限（需要 cd.deploy.approve 权限、规则内审批人身份或对应审批角色）",
+            "You do not have approval permission (requires cd.deploy.approve, listed approver or matching role)",
             status_code=403,
             error_key="errors.approve_perm_denied",
         )
@@ -378,31 +386,47 @@ def reject(db, approval_id, user: dict, note: str = "") -> dict:
         db, approval_id, [PENDING], REJECTED, approver=user.get("username", ""), approve_note=note, approved_at=_now()
     )
     if not ok:
-        return {"success": False, "message": "审批单已处理"}
+        return {
+            "success": False,
+            "message": "Request already processed",
+            "message_key": "approvals.alreadyProcessed",
+        }
     mark_approval_log_terminal(db, approval_id, "rejected")
     _notify_result(db, rule, approval, "rejected", approver=user.get("username", ""), note=note)
-    return {"success": True, "message": "已驳回"}
+    return {
+        "success": True,
+        "message": "Rejected",
+        "message_key": "approvals.rejectSuccess",
+    }
 
 
 def cancel(db, approval_id, user: dict) -> dict:
     approval = get_by_id(db, approval_id)
     if not approval:
-        raise NotFoundError("审批单不存在", error_key="errors.approval_not_found")
+        raise NotFoundError("Approval request not found", error_key="errors.approval_not_found")
     is_owner = (user.get("username") or "") == (approval.get("requester") or "")
     is_super = _is_super(user)
     if not is_owner and not is_super:
         raise AppException(
-            "仅申请人本人或超级管理员可撤销",
+            "Only the requester or a super administrator can cancel this request",
             status_code=403,
             error_key="errors.approval_cancel_perm",
         )
     ok = _transition(db, approval_id, [PENDING, APPROVED], CANCELLED)
     if not ok:
-        return {"success": False, "message": "仅待审批或已批准未执行的单据可撤销"}
+        return {
+            "success": False,
+            "message": "Only pending or approved requests can be cancelled",
+            "message_key": "errors.approval_cancel_not_allowed",
+        }
     mark_approval_log_terminal(db, approval_id, "cancelled")
     rule = get_rule(db, approval.get("project") or "") or {}
     _notify_result(db, rule, approval, "cancelled", approver=user.get("username", ""))
-    return {"success": True, "message": "已撤销"}
+    return {
+        "success": True,
+        "message": "Cancelled",
+        "message_key": "approvals.cancelSuccess",
+    }
 
 
 # ── 部署审批闸门(供 deploy / k8s_deploy 路由调用)──
@@ -463,13 +487,26 @@ def gate_deploy(
         )
     if rule:
         _notify_request(db, rule, project, tag, requester, envs, lang)
-        message = "部署已提交审批" + (f"，定时 {sched} 自动执行" if sched else "")
-        return {"pending": True, "approval_id": approval_id, "scheduled": bool(sched), "message": message}
+        message = (
+            f"Deployment request submitted for approval, scheduled to auto-execute at {sched}"
+            if sched
+            else "Deployment request submitted for approval"
+        )
+        return {
+            "pending": True,
+            "approval_id": approval_id,
+            "scheduled": bool(sched),
+            "message": message,
+            "message_key": "deploy.submitPendingScheduled" if sched else "deploy.submitPending",
+            "message_params": {"time": sched} if sched else {},
+        }
     return {
         "pending": True,
         "approval_id": approval_id,
         "scheduled": True,
-        "message": f"已创建定时发布，将于 {sched} 自动执行",
+        "message": f"Scheduled release created, will auto-execute at {sched}",
+        "message_key": "deploy.scheduledCreatedAt",
+        "message_params": {"time": sched},
     }
 
 
@@ -496,7 +533,7 @@ def _enforce_execute_perm(params: dict, user: dict) -> None:
         if _is_super(user) or "cd.deploy-manage" in (user.get("permissions") or []):
             return
         raise AppException(
-            "无回滚执行权限（需要 cd.deploy-manage）",
+            "No rollback execution permission (requires cd.deploy-manage)",
             status_code=403,
             error_key="errors.approval_execute_perm",
         )
@@ -505,7 +542,7 @@ def _enforce_execute_perm(params: dict, user: dict) -> None:
         enforce_deploy_perm(user, params.get("deploy_type", ""))
     except HTTPException as e:
         raise AppException(
-            "当前账号已无该类型部署的执行权限",
+            "The current account no longer has permission to execute this deployment type",
             status_code=e.status_code,
             error_key="errors.approval_execute_perm",
         ) from e
@@ -519,27 +556,29 @@ def claim_for_execution(db, approval_id, user: dict) -> tuple[dict, dict]:
     """
     approval = _get(db, approval_id)
     if not approval:
-        raise NotFoundError("审批单不存在", error_key="errors.approval_not_found")
+        raise NotFoundError("Approval request not found", error_key="errors.approval_not_found")
     if (approval.get("requester") or "") != (user.get("username") or ""):
         raise AppException(
-            "仅申请人本人可执行该审批单",
+            "Only the requester can execute this approval request",
             status_code=403,
             error_key="errors.approval_execute_self_only",
         )
     if approval.get("status") != APPROVED:
         raise ConflictError(
-            "审批单当前状态不可执行（仅已批准待执行的单据可执行）",
+            "This approval request is not executable in its current state (only approved requests can run)",
             error_key="errors.approval_not_executable",
         )
     exec_user = load_user_context(db, approval["requester"] or "")
     try:
         params = json.loads(approval.get("params_json") or "{}")
     except (TypeError, ValueError) as e:
-        raise ValidationError("审批单执行参数已损坏", error_key="errors.approval_params_invalid") from e
+        raise ValidationError(
+            "Approval execution parameters are corrupted", error_key="errors.approval_params_invalid"
+        ) from e
     _enforce_execute_perm(params, exec_user)
     if not _transition(db, approval_id, [APPROVED], DEPLOYING):
         raise ConflictError(
-            "审批单正在被执行或状态已变化",
+            "Approval request is being executed or its state has changed",
             error_key="errors.approval_not_executable",
         )
     logger.info("approval %s claimed for execution by %s", approval_id, user.get("username", ""))

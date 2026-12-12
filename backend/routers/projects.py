@@ -27,7 +27,9 @@ def project_tags(
     try:
         return get_ci_client().get_tags(project, page, page_size)
     except CiClientError as e:
-        raise ServiceUnavailableError("CI 服务不可用，请联系管理员", error_key="errors.ci_service_unavailable") from e
+        raise ServiceUnavailableError(
+            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
+        ) from e
 
 
 @router.get("/projects/{project:path}/pipeline")
@@ -36,6 +38,6 @@ def pipeline_status(project: str, _user: str = Depends(verify_token)):
     result = CiService().get_pipeline_status(project)
     if result is None:
         raise NotFoundError(
-            f"项目 '{project}' 未找到", error_key="errors.project_not_found", error_params={"project": project}
+            f"Project '{project}' not found", error_key="errors.project_not_found", error_params={"project": project}
         )
     return result

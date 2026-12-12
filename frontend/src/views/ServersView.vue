@@ -104,6 +104,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
+import { apiMessage } from '@/composables/useError'
 import { confirm } from '@/composables/useConfirm'
 
 const auth = useAuth()
@@ -264,7 +265,7 @@ async function detectContainer() {
     })
     if (auth.handle401(r)) return
     const d = await r.json()
-    if (!d.success) return toast(d.message || t('common.failed'), false)
+    if (!d.success) return toast(apiMessage(d, 'common.failed'), false)
     const engines = Array.isArray(d.data?.engines) ? d.data.engines : []
     if (engines.length === 1) {
       form.type = engines[0]
@@ -300,13 +301,13 @@ async function testConnection(trust = false) {
     if (auth.handle401(r)) return
     const d = await r.json()
     if (d.success) {
-      let msg = d.message
+      let msg = apiMessage(d, 'common.failed')
       if (trust && d.data?.key_fingerprint) {
         msg += ' | ' + t('servers.keyFingerprint') + ': ' + d.data.key_fingerprint
       }
       toast(msg, true)
     } else {
-      toast(d.message || t('common.failed'), false)
+      toast(apiMessage(d, 'common.failed'), false)
     }
   } catch (e) {
     toast(String(e), false)

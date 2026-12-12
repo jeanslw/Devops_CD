@@ -120,7 +120,7 @@ def k8s_params(req) -> dict:
 def _is_busy(exc: BaseException) -> bool:
     """判断异常是否为并发锁冲突(同项目已有进行中部署),命中则交由轮询器重投."""
     err_key = getattr(exc, "error_key", "") or ""
-    return err_key == "errors.deploy_busy" or "已有部署进行中" in str(exc)
+    return err_key == "errors.deploy_busy" or "A deployment is already running for project" in str(exc)
 
 
 def execute_from_params(

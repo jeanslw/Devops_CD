@@ -29,10 +29,10 @@ def _load_projects() -> list[dict]:
     try:
         data = list(get_ci_client().get_projects() or [])
     except CiClientError as e:
-        logger.warning("CI projects 拉取失败: %s", e)
+        logger.warning("CI projects fetch failed: %s", e)
         return []
     except Exception as e:
-        logger.warning("CI projects 解析失败: %s", e)
+        logger.warning("CI projects parsing failed: %s", e)
         return []
     with _projects_lock:
         _projects_cache = data

@@ -44,7 +44,7 @@ def create_alert(
 ):
     """创建告警规则"""
     if not is_valid_template(req.template, ALERT_TEMPLATE_FIELDS):
-        raise ValidationError("告警模板格式无效", error_key="errors.template_invalid")
+        raise ValidationError("Invalid alert message template", error_key="errors.template_invalid")
     with db.conn() as conn:
         conn.execute(
             "INSERT INTO cd_alert_rules (name, target_type, resource_type, server_ids, threshold, bot_id, template, enabled, cooldown_minutes, duration_minutes) "
@@ -62,7 +62,7 @@ def create_alert(
                 req.duration_minutes,
             ),
         )
-        return ok(message="告警规则已创建")
+        return ok(message="Alert rule created", message_key="alerts.created")
 
 
 @router.put("/{rule_id}")
@@ -74,11 +74,11 @@ def update_alert(
 ):
     """更新告警规则"""
     if not is_valid_template(req.template, ALERT_TEMPLATE_FIELDS):
-        raise ValidationError("告警模板格式无效", error_key="errors.template_invalid")
+        raise ValidationError("Invalid alert message template", error_key="errors.template_invalid")
     with db.conn() as conn:
         existing = conn.execute("SELECT id FROM cd_alert_rules WHERE id=?", (rule_id,)).fetchone()
         if not existing:
-            raise NotFoundError("告警规则不存在", error_key="errors.alert_not_found")
+            raise NotFoundError("Alert rule not found", error_key="errors.alert_not_found")
 
         conn.execute(
             "UPDATE cd_alert_rules SET name=?, target_type=?, resource_type=?, server_ids=?, threshold=?, bot_id=?, template=?, enabled=?, cooldown_minutes=?, duration_minutes=? "
@@ -97,7 +97,7 @@ def update_alert(
                 rule_id,
             ),
         )
-        return ok(message="告警规则已更新")
+        return ok(message="Alert rule updated", message_key="alerts.updated")
 
 
 @router.delete("/{rule_id}")
@@ -109,7 +109,7 @@ def delete_alert(
     """删除告警规则"""
     with db.conn() as conn:
         conn.execute("DELETE FROM cd_alert_rules WHERE id=?", (rule_id,))
-        return ok(message="告警规则已删除")
+        return ok(message="Alert rule deleted", message_key="alerts.deleted")
 
 
 @router.get("/resource-types")
@@ -175,4 +175,4 @@ def manual_check(
     from backend.services.alert_service import check_all_rules
 
     check_all_rules()
-    return ok(message="手动告警检测已触发")
+    return ok(message="Manual alert check triggered", message_key="alerts.checkTriggered")

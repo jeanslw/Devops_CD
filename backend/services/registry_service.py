@@ -81,10 +81,10 @@ class RegistryService:
             except RuntimeError as e:
                 logger.error("Registry provider initialization failed", exc_info=e)
                 raise HarborUnavailableError(
-                    "镜像仓库不可达，无法连接仓库。请检查：\n"
-                    f"1. 仓库地址是否可用（{e}）\n"
-                    "2. 网络是否连通\n"
-                    "3. 镜像仓库服务是否正常运行\n"
+                    "Registry unreachable. Check://n"
+                    f"1. Whether the registry address is reachable ({e})\n"
+                    "2. Network connectivity\n"
+                    "3. Whether the registry service is running\n"
                 ) from e
         return self._provider_client
 
@@ -136,19 +136,19 @@ class RegistryService:
         """同步单个仓库的 artifacts 到数据库,返回新增/更新的数量"""
         try:
             raw = self._provider.list_artifacts(repo)
-            logger.info(f"镜像仓库返回 {len(raw)} 条 artifacts: {repo}")
+            logger.info(f"Registry returned {len(raw)} artifacts: {repo}")
         except HarborUnavailableError:
             raise
         except RegistryPermissionDeniedError:
             raise
         except Exception as e:
-            logger.error(f"同步 {repo} 失败: {e}")
+            logger.error(f"Sync failed for {repo}: {e}")
             return 0
 
         current: dict[str, dict] = {}
         for art in raw:
             if not isinstance(art, dict):
-                raise HarborUnavailableError(f"同步 {repo} 失败：artifact 响应格式错误")
+                raise HarborUnavailableError(f"Sync failed for {repo}: unexpected artifact response format")
             tag = art.get("tag")
             if not tag:
                 continue
@@ -251,33 +251,33 @@ class RegistryService:
                     try:
                         n = self.sync_repo(conn, cr["project"], cr["repo"])
                         total += n
-                        logger.info(f"同步 {cr['repo']}: {n} 条")
+                        logger.info(f"Synced {cr['repo']}: {n} items")
                     except HarborUnavailableError:
                         raise
                     except RegistryPermissionDeniedError as e:
                         raise e
                     except Exception as e:
                         errors.append(cr["repo"])
-                        logger.error(f"同步 {cr['repo']} 失败", exc_info=e)
+                        logger.error(f"Sync failed for {cr['repo']}", exc_info=e)
                 return {"ok": True, "total": total, "repos": len(ci_repos), "errors": errors}
             except HarborUnavailableError:
                 return {
                     "ok": False,
-                    "error": "镜像仓库不可达，无法同步。请检查网络连接和镜像仓库服务状态",
+                    "error": "Registry unreachable. Check network connectivity and the registry service status",
                     "error_key": "errors.harbor_unavailable",
                 }
             except RegistryPermissionDeniedError as e:
-                logger.error("镜像仓库拒绝访问（账号无查询权限）", exc_info=e)
+                logger.error("Registry access denied (account has no query permission)", exc_info=e)
                 return {
                     "ok": False,
-                    "error": "镜像仓库账号没有查询权限，无法同步。请检查仓库账号密码，并确认该账号有权访问相关仓库",
+                    "error": "The registry account has no query permission. Check its credentials and repository access",
                     "error_key": "errors.registry_permission_denied",
                 }
             except CiClientError as e:
                 logger.error("CI service unavailable while fetching repository mappings", exc_info=e)
                 return {
                     "ok": False,
-                    "error": "CI 服务不可用，无法获取仓库映射，请联系管理员",
+                    "error": "CI service unavailable; cannot fetch repository mappings. Please contact the administrator",
                     "error_key": "errors.ci_service_unavailable",
                 }
 
@@ -290,7 +290,7 @@ class RegistryService:
                 logger.error("CI service unavailable while fetching repository mappings", exc_info=e)
                 return {
                     "ok": False,
-                    "error": "CI 服务不可用，无法获取仓库映射，请联系管理员",
+                    "error": "CI service unavailable; cannot fetch repository mappings. Please contact the administrator",
                     "error_key": "errors.ci_service_unavailable",
                 }
             matched = [
@@ -299,7 +299,11 @@ class RegistryService:
                 if cr["project"] == project or cr["repo"] == project or cr["repo"].startswith(project + "/")
             ]
             if not matched:
-                return {"ok": False, "error": "未找到该项目仓库映射"}
+                return {
+                    "ok": False,
+                    "error": "No registry mapping found for this project",
+                    "error_key": "registry.projectRepoMappingNotFound",
+                }
             placeholders = ",".join("?" for _ in matched)
             conn.execute(
                 f"""DELETE FROM cd_registry_repositories
@@ -317,14 +321,14 @@ class RegistryService:
             except HarborUnavailableError:
                 return {
                     "ok": False,
-                    "error": "镜像仓库不可达，无法同步。请检查网络连接和镜像仓库服务状态",
+                    "error": "Registry unreachable. Check network connectivity and the registry service status",
                     "error_key": "errors.harbor_unavailable",
                 }
             except RegistryPermissionDeniedError as e:
-                logger.error("镜像仓库拒绝访问（账号无查询权限）", exc_info=e)
+                logger.error("Registry access denied (account has no query permission)", exc_info=e)
                 return {
                     "ok": False,
-                    "error": "镜像仓库账号没有查询权限，无法同步。请检查仓库账号密码，并确认该账号有权访问相关仓库",
+                    "error": "The registry account has no query permission. Check its credentials and repository access",
                     "error_key": "errors.registry_permission_denied",
                 }
 
@@ -439,7 +443,7 @@ class RegistryService:
         """先读数据库缓存,再实时请求镜像仓库获取详情(优先 Harbor 最新数据)"""
         if not registry_capabilities().get("scan"):
             return {
-                "error": "当前镜像仓库类型（registry）不支持漏洞扫描",
+                "error": "Vulnerability scanning is not supported for this registry type (registry)",
                 "error_key": "errors.scan_unsupported",
             }
         with self._db.conn() as conn:
@@ -453,7 +457,10 @@ class RegistryService:
                 (repo_id, tag),
             ).fetchone()
             if not row:
-                return {"error": "Tag 不存在"}
+                return {
+                    "error": "Tag not found",
+                    "error_key": "errors.tag_not_found",
+                }
 
             c, h, m, low = (
                 (row["vuln_critical"] or 0),
@@ -495,10 +502,10 @@ class RegistryService:
                         live["severity"] = row["scan_severity"] or live.get("severity", "")
                         return live
             except HarborUnavailableError as e:
-                logger.warning(f"Harbor 不可达，回退到数据库缓存: {e}")
+                logger.warning(f"Registry unreachable; falling back to the database cache: {e}")
                 harbor_unavailable = True
             except Exception as e:
-                logger.warning(f"实时获取扫描详情失败，回退到汇总: {e}")
+                logger.warning(f"Failed to fetch live scan details; falling back to the summary: {e}")
 
             result = {
                 "scan_status": row["scan_status"] or "",
@@ -508,7 +515,8 @@ class RegistryService:
                 "digest": digest,
             }
             if harbor_unavailable:
-                result["warning"] = "Harbor 不可达，以下为历史缓存数据，可能不是最新"
+                result["warning"] = "Registry unreachable; showing cached data, which may be outdated"
+                result["warning_key"] = "registry.cacheWarning"
             return result
 
     def trigger_scan(self, repo_id: int, tag: str) -> dict:
@@ -516,7 +524,7 @@ class RegistryService:
         if not registry_capabilities().get("scan"):
             return {
                 "ok": False,
-                "error": "当前镜像仓库类型（registry）不支持漏洞扫描",
+                "error": "Vulnerability scanning is not supported for this registry type (registry)",
                 "error_key": "errors.scan_unsupported",
             }
         with self._db.conn() as conn:
@@ -529,16 +537,32 @@ class RegistryService:
                     (repo_id, tag),
                 ).fetchone()
                 if not row:
-                    return {"ok": False, "error": "Tag 不存在"}
+                    return {
+                        "ok": False,
+                        "error": "Tag not found",
+                        "error_key": "errors.tag_not_found",
+                    }
 
                 self._provider.trigger_scan(row["repo_name"], tag)
-                return {"ok": True, "detail": "扫描已触发，请等待 Harbor 完成后再查看报告"}
+                return {
+                    "ok": True,
+                    "detail": "Scan triggered. Wait for the registry to finish before viewing the report",
+                    "detail_key": "registry.scanTriggeredDetail",
+                }
             except HarborUnavailableError as e:
-                logger.warning(f"触发扫描失败（镜像仓库不可达）: {e}")
-                return {"ok": False, "error": "镜像仓库不可达，无法触发扫描"}
+                logger.warning(f"Scan trigger failed (registry unreachable): {e}")
+                return {
+                    "ok": False,
+                    "error": "Registry unreachable; cannot trigger scan",
+                    "error_key": "errors.harbor_unavailable",
+                }
             except Exception as e:
-                logger.error("触发扫描失败", exc_info=e)
-                return {"ok": False, "error": "触发扫描失败，请联系管理员"}
+                logger.error("Scan trigger failed", exc_info=e)
+                return {
+                    "ok": False,
+                    "error": "Scan trigger failed. Please contact the administrator",
+                    "error_key": "errors.scan_trigger_failed",
+                }
 
 
 # ── 后台定时同步 ──
@@ -567,13 +591,13 @@ def _sync_worker(db_factory, interval_minutes: int):
                 svc = RegistryService(db_factory())
                 result = svc.sync_all()
                 if result.get("ok"):
-                    logger.info(f"定时同步完成: {result['total']} artifacts, {result['repos']} repos")
+                    logger.info(f"Scheduled sync complete: {result['total']} artifacts, {result['repos']} repos")
                 else:
-                    logger.warning(f"定时同步中止: {result.get('error') or '未知原因'}")
+                    logger.warning(f"Scheduled sync aborted: {result.get('error') or 'unknown reason'}")
             except HarborUnavailableError as e:
-                logger.warning(f"定时同步跳过（Harbor 不可达）: {e}")
+                logger.warning(f"Scheduled sync skipped (registry unreachable): {e}")
             except Exception as e:
-                logger.error(f"定时同步异常: {e}")
+                logger.error(f"Scheduled sync error: {e}")
     finally:
         try:
             from backend.dlock import release
@@ -589,7 +613,7 @@ def start_background_sync(db_factory, interval: int | None = None):
     _sync_db_factory = db_factory
     interval = int(getattr(settings, "registry_sync_interval", 30)) if interval is None else int(interval)
     if interval <= 0:
-        logger.info("定时同步已关闭 (interval=0)")
+        logger.info("Scheduled sync disabled (interval=0)")
         return
     _sync_stop.clear()
     _sync_thread = threading.Thread(
@@ -599,7 +623,7 @@ def start_background_sync(db_factory, interval: int | None = None):
         name="registry-sync",
     )
     _sync_thread.start()
-    logger.info(f"定时同步已启动 (每 {interval} 分钟)")
+    logger.info(f"Scheduled sync started (every {interval} minutes)")
 
 
 def restart_background_sync(interval: int):
@@ -613,10 +637,10 @@ def restart_background_sync(interval: int):
         _sync_db_factory = _default_db_factory
     if interval > 0:
         start_background_sync(_sync_db_factory, interval)
-        logger.info(f"定时同步间隔已更新为 {interval} 分钟")
+        logger.info(f"Scheduled sync interval updated to {interval} minutes")
     else:
         _sync_thread = None
-        logger.info("定时同步已关闭")
+        logger.info("Scheduled sync disabled")
 
 
 def stop_background_sync():

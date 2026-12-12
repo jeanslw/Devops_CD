@@ -411,7 +411,7 @@ async function retryBuild(b) {
     })
     if (auth.handle401(r)) return
     if (!r.ok) { toast(`[${r.status}] ${await r.text()}`, 'error'); return }
-    toast('✅ 已触发重试', 'success')
+    toast(t('ciBuild.retrySuccess'), 'success')
     onProjectChange()
   } catch (e) { toast(e.message, 'error') }
   finally { actionLoading.value = null }
@@ -426,7 +426,7 @@ async function cancelBuild(b) {
     })
     if (auth.handle401(r)) return
     if (!r.ok) { toast(`[${r.status}] ${await r.text()}`, 'error'); return }
-    toast('⏹ 已取消', 'success')
+    toast(t('ciBuild.cancelSuccess'), 'success')
     onProjectChange()
   } catch (e) { toast(e.message, 'error') }
   finally { actionLoading.value = null }

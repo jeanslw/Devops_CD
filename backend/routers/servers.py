@@ -67,10 +67,13 @@ def add_server(
                 ),
             )
             clear_server_cache()
-            return ok(message=f"服务器 '{req.name}' 已添加")
+            return ok(
+                message=f"Server '{req.name}' added",
+                message_key="servers.added",
+            )
         except (pymysql.err.IntegrityError, sqlite3.IntegrityError) as e:
             raise ConflictError(
-                f"服务器 '{req.name}' 已存在", error_key="errors.server_exists", error_params={"name": req.name}
+                f"Server '{req.name}' already exists", error_key="errors.server_exists", error_params={"name": req.name}
             ) from e
 
 
@@ -84,7 +87,7 @@ def update_server(
     with db.conn() as conn:
         existing = conn.execute("SELECT * FROM cd_servers WHERE id=?", (sid,)).fetchone()
         if not existing:
-            raise NotFoundError("服务器不存在", error_key="errors.server_not_found")
+            raise NotFoundError("Server not found", error_key="errors.server_not_found")
 
         password = existing["password"]
         if req.password and req.password != MASK:
@@ -107,10 +110,13 @@ def update_server(
                 (req.name, req.host, req.port, req.user, req.auth_type, password, ssh_key, req.type, req.tags, sid),
             )
             clear_server_cache()
-            return ok(message=f"服务器 '{req.name}' 已更新")
+            return ok(
+                message=f"Server '{req.name}' updated",
+                message_key="servers.updated",
+            )
         except (pymysql.err.IntegrityError, sqlite3.IntegrityError) as e:
             raise ConflictError(
-                f"服务器 '{req.name}' 已存在", error_key="errors.server_exists", error_params={"name": req.name}
+                f"Server '{req.name}' already exists", error_key="errors.server_exists", error_params={"name": req.name}
             ) from e
 
 
@@ -123,7 +129,7 @@ def delete_server(
     with db.conn() as conn:
         conn.execute("DELETE FROM cd_servers WHERE id=?", (sid,))
         clear_server_cache()
-        return ok(message="服务器已删除")
+        return ok(message="Server deleted", message_key="servers.deleted")
 
 
 STATUS_CACHE_KEY = "servers:status"
@@ -212,7 +218,12 @@ def detect_server_container(
             ssh_key=ssh_key,
         )
         if not result["success"]:
-            return {"success": False, "message": result["message"]}
+            return {
+                "success": False,
+                "message": result["message"],
+                "message_key": result.get("message_key"),
+                "message_params": result.get("message_params"),
+            }
 
     try:
         target = DeployTarget(host=req.host, port=req.port, user=req.user, password=password, ssh_key=ssh_key)
@@ -222,19 +233,39 @@ def detect_server_container(
         finally:
             ssh.close()
     except (TimeoutError, ConnectionRefusedError, OSError):
-        return {"success": False, "message": "服务器不可达，请检查地址/端口/网络"}
+        return {
+            "success": False,
+            "message": "Server unreachable. Check the address, port and network.",
+            "message_key": "errors.server_unreachable",
+        }
     except paramiko.AuthenticationException:
-        return {"success": False, "message": "认证失败，请检查用户名/密码/密钥"}
+        return {
+            "success": False,
+            "message": "Authentication failed. Check the username, password or SSH key.",
+            "message_key": "errors.ssh_auth_failed",
+        }
     except paramiko.SSHException:
-        return {"success": False, "message": "SSH 协议错误，请检查服务端配置"}
+        return {
+            "success": False,
+            "message": "SSH protocol error. Check the server configuration.",
+            "message_key": "errors.ssh_protocol_error",
+        }
     except Exception as e:
         logger.error("container engine detection failed", exc_info=e)
-        return {"success": False, "message": "探测失败，请检查主机配置"}
+        return {
+            "success": False,
+            "message": "Detection failed. Check the server configuration.",
+            "message_key": "errors.detect_failed",
+        }
     recommended = engines[0] if len(engines) == 1 else ""
-    message = "探测完成" if recommended else "探测完成，请手动选择容器类型"
+    message = "Detection complete." if recommended else "Detection complete. Please select the container type manually."
+    message_key = "servers.detectDoneManual"
     if not engines:
-        message = "未发现可用的 docker 或 podman"
-    return ok(message=message, data={"engines": engines, "recommended": recommended})
+        message = "No Docker or Podman engine was detected."
+        message_key = "servers.detectNone"
+    elif recommended:
+        message_key = "servers.detectDone"
+    return ok(message=message, message_key=message_key, data={"engines": engines, "recommended": recommended})
 
 
 @router.post("/test-connection")
@@ -260,9 +291,19 @@ def test_server_connection(
             ssh_key=ssh_key,
         )
         if result["success"]:
-            return ok(message=result["message"], data={"key_fingerprint": result["key_fingerprint"]})
+            return ok(
+                message=result["message"],
+                message_key=result.get("message_key"),
+                message_params=result.get("message_params"),
+                data={"key_fingerprint": result["key_fingerprint"]},
+            )
         else:
-            return {"success": False, "message": result["message"]}
+            return {
+                "success": False,
+                "message": result["message"],
+                "message_key": result.get("message_key"),
+                "message_params": result.get("message_params"),
+            }
     else:
         from backend.deployers.base import DeployTarget, ssh_connect
 
@@ -276,19 +317,35 @@ def test_server_connection(
             )
             ssh = ssh_connect(target, timeout=10)
             ssh.close()
-            return ok(message="连接成功")
+            return ok(message="Connection successful.", message_key="servers.connectionSuccess")
         except (TimeoutError, ConnectionRefusedError, OSError) as e:
             logger.warning("SSH test unreachable: %s:%s — %s", req.host, req.port, e)
-            return {"success": False, "message": "服务器不可达，请检查地址/端口/网络"}
+            return {
+                "success": False,
+                "message": "Server unreachable. Check the address, port and network.",
+                "message_key": "errors.server_unreachable",
+            }
         except paramiko.AuthenticationException:
             logger.warning("SSH test auth failed: %s@%s:%s", req.user, req.host, req.port)
-            return {"success": False, "message": "认证失败，请检查用户名/密码/密钥"}
+            return {
+                "success": False,
+                "message": "Authentication failed. Check the username, password or SSH key.",
+                "message_key": "errors.ssh_auth_failed",
+            }
         except paramiko.SSHException as e:
             logger.warning("SSH test protocol error: %s:%s — %s", req.host, req.port, e)
-            return {"success": False, "message": "SSH 协议错误，请检查服务端配置"}
+            return {
+                "success": False,
+                "message": "SSH protocol error. Check the server configuration.",
+                "message_key": "errors.ssh_protocol_error",
+            }
         except Exception as e:
             logger.error("SSH connection test failed", exc_info=e)
-            return {"success": False, "message": "连接失败，请检查主机配置"}
+            return {
+                "success": False,
+                "message": "Connection failed. Check the server configuration.",
+                "message_key": "errors.connection_failed_check",
+            }
 
 
 @router.post("/{sid}/trust")
@@ -301,7 +358,7 @@ def trust_existing_server(
     with db.conn() as conn:
         row = conn.execute("SELECT * FROM cd_servers WHERE id=?", (sid,)).fetchone()
         if not row:
-            raise NotFoundError("服务器不存在", error_key="errors.server_not_found")
+            raise NotFoundError("Server not found", error_key="errors.server_not_found")
 
         password = decrypt(row["password"]) if row.get("password") else ""
         ssh_key = decrypt(row["ssh_key"]) if row.get("ssh_key") else ""
@@ -324,6 +381,16 @@ def trust_existing_server(
             ssh_key=ssh_key,
         )
         if result["success"]:
-            return ok(message=result["message"], data={"key_fingerprint": result["key_fingerprint"]})
+            return ok(
+                message=result["message"],
+                message_key=result.get("message_key"),
+                message_params=result.get("message_params"),
+                data={"key_fingerprint": result["key_fingerprint"]},
+            )
         else:
-            return {"success": False, "message": result["message"]}
+            return {
+                "success": False,
+                "message": result["message"],
+                "message_key": result.get("message_key"),
+                "message_params": result.get("message_params"),
+            }

@@ -42,13 +42,13 @@ def install_ip_family(family: str | None = None) -> bool:
             family = settings.http_ip_family
         family = (family or "").strip().lower() or "auto"
         if family not in ("ipv4", "ipv6", "auto"):
-            logger.warning("HTTP_IP_FAMILY=%r 不是 ipv4 / ipv6 / auto,按 auto 处理", family)
+            logger.warning("HTTP_IP_FAMILY=%r is not ipv4 / ipv6 / auto; falling back to auto", family)
             family = "auto"
         _preferred_family = family
         if family == "auto":
-            logger.info("出站地址族优先级:auto(按系统顺序)")
+            logger.info("outbound address family preference: auto (system order)")
             return False
         socket.getaddrinfo = getaddrinfo
         _installed = True
-        logger.info("出站地址族优先级:%s(另一族兜底)", family)
+        logger.info("outbound address family preference: %s (other family as fallback)", family)
         return True

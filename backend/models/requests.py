@@ -20,7 +20,7 @@ class ServerRequest(BaseModel):
         """校验服务器类型取值"""
         value = (v or "").strip().lower()
         if value not in ("ssh", "docker", "podman", "k8s", "argocd", "fluxcd"):
-            raise ValueError("服务器类型只支持 ssh / docker / podman / k8s / argocd / fluxcd")
+            raise ValueError("Server type must be one of ssh / docker / podman / k8s / argocd / fluxcd")
         return value
 
 

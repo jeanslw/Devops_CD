@@ -182,7 +182,11 @@ class FluxCDDeployer(K8sSubDeployer):
 
             _log(callback, S("deploy_log.helm_getting_current"))
             before = _flux_pods()
-            before_text = f"当前运行版本:\n{before or '(无)'}" if before.strip() else "当前运行版本: (无)"
+            before_text = (
+                f"Current running version:\n{before or '(none)'}"
+                if before.strip()
+                else "Current running version: (none)"
+            )
             before_pod_names = {b.split()[0] for b in before.split("\n") if b.strip()} if before else set()
             if before.strip():
                 _log(callback, S("deploy_log.current_version"))
@@ -290,7 +294,7 @@ class FluxCDDeployer(K8sSubDeployer):
 
                 if new_names or terminating:
                     flux_reacted = True
-                    status = f"新 Pod: {new_names}" if new_names else "旧 Pod 正在终止"
+                    status = f"New Pod: {new_names}" if new_names else "Old Pod is terminating"
                     _log(callback, S("deploy_log.flux_reacted", n=i + 1, status=status))
                     break
                 _log(callback, S("deploy_log.flux_polling", n=i + 1, total=9))
@@ -348,7 +352,7 @@ class FluxCDDeployer(K8sSubDeployer):
                         callback,
                         S(
                             "deploy_log.flux_image_mismatch",
-                            actual=", ".join(actual_images) or "(无)",
+                            actual=", ".join(actual_images) or "(none)",
                             expected=f"{img_name}:{tag}",
                         ),
                     )
@@ -361,18 +365,18 @@ class FluxCDDeployer(K8sSubDeployer):
                 _log(callback, S("deploy_log.after_version"))
                 _log(callback, after)
             else:
-                _log(callback, after or "(无)")
+                _log(callback, after or "(none)")
 
             running_count = sum(1 for line in after.split("\n") if "Running" in line)
             rollout_ok = deploy_name and rollout_ec == 0
 
             if deploy_name and rollout_ok and image_ok:
-                status_text = f"已部署: {running_count} 个 Running Pod"
+                status_text = f"Deployed: {running_count} Running Pod(s)"
                 _log(callback, S("deploy_log.flux_success", status=status_text))
                 result = (
-                    f"{before_text}\n\n开始部署:\n镜像已更新，Flux 协调已触发"
-                    + f"\n\n{rollout_result}\n\n部署后运行版本:\n{after}"
-                    + f"\n\n{status_text}\n\n验证部署: ✅ 部署成功！"
+                    f"{before_text}\n\nStarting deployment:\nImage updated, Flux reconcile triggered"
+                    + f"\n\n{rollout_result}\n\nRunning version after deployment:\n{after}"
+                    + f"\n\n{status_text}\n\nVerification: ✅ Deployment succeeded!"
                 )
                 return {"success": True, "output": result[: settings.log_truncate_chars]}
             elif deploy_name:
@@ -381,24 +385,24 @@ class FluxCDDeployer(K8sSubDeployer):
                     ""
                     if image_ok
                     else (
-                        f"\n\n镜像断言: 实际 [{', '.join(actual_images) or '(无)'}]，"
-                        f"期望 [{img_name}:{tag}]；Flux 可能未协调本次变更"
+                        f"\n\nImage assertion: actual [{', '.join(actual_images) or '(none)'}], "
+                        f"expected [{img_name}:{tag}]; Flux may not have reconciled this change"
                     )
                 )
                 result = (
-                    f"{before_text}\n\n开始部署:\n镜像已更新，Flux 协调已触发"
-                    + f"\n\n{rollout_result}\n\n部署后运行版本:\n{after}"
+                    f"{before_text}\n\nStarting deployment:\nImage updated, Flux reconcile triggered"
+                    + f"\n\n{rollout_result}\n\nRunning version after deployment:\n{after}"
                     + assert_line
-                    + "\n\n验证部署: ❌ 部署失败！"
+                    + "\n\nVerification: ❌ Deployment failed!"
                 )
                 return {"success": False, "output": result[: settings.log_truncate_chars]}
             else:
-                status_text = f"当前 Pod: {running_count} 个 Running"
+                status_text = f"Current Pod: {running_count} Running"
                 _log(callback, S("deploy_log.flux_fail_error"))
                 result = (
-                    f"{before_text}\n\n开始部署:\n镜像已更新，Flux 协调已触发"
-                    + f"\n\n部署后运行版本:\n{after or '(无)'}"
-                    + "\n\n验证部署: ❌ 未找到对应 Deployment，无法确认 Flux 已完成滚动发布"
+                    f"{before_text}\n\nStarting deployment:\nImage updated, Flux reconcile triggered"
+                    + f"\n\nRunning version after deployment:\n{after or '(none)'}"
+                    + "\n\nVerification: ❌ No matching Deployment found; cannot confirm Flux completed the rollout"
                 )
                 return {"success": False, "output": result[: settings.log_truncate_chars]}
         except Exception as e:

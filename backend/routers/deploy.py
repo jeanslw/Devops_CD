@@ -30,7 +30,7 @@ def deploy(
 ):
     if req.deploy_type.startswith("k8s/"):
         raise ValidationError(
-            f"部署类型 '{req.deploy_type}' 请使用 K8S 专用接口 /api/deploy-k8s",
+            f"Deploy type '{req.deploy_type}' requires the Kubernetes endpoint /api/deploy-k8s",
             error_key="errors.wrong_deploy_api",
         )
     enforce_deploy_perm(user, req.deploy_type)
@@ -53,7 +53,9 @@ def deploy(
         return {
             "pending": True,
             "approval_id": gate["approval_id"],
-            "message": gate.get("message", "部署已提交审批"),
+            "message": gate.get("message", "Deployment request submitted for approval"),
+            "message_key": gate.get("message_key"),
+            "message_params": gate.get("message_params"),
             "scheduled": gate.get("scheduled", False),
         }
     svc = DeployService(db)
@@ -92,7 +94,7 @@ def deploy_cancel(
 ):
     """取消进行中的部署 - 按 deploy_id 或 project 定位 running 记录."""
     if not req.deploy_id and not req.project:
-        raise ValidationError("请提供 deploy_id 或 project", error_key="errors.deploy_validation")
+        raise ValidationError("Please provide deploy_id or project", error_key="errors.deploy_id_or_project_required")
 
     with db.conn() as conn:
         if req.deploy_id:
@@ -129,28 +131,30 @@ def stop(
     """停止服务 - 按 deploy_type 分发到对应 Deployer"""
     if req.deploy_type.startswith("k8s/"):
         raise ValidationError(
-            f"部署类型 '{req.deploy_type}' 请使用 K8S 专用接口 /api/stop-k8s",
-            error_key="errors.wrong_deploy_api",
+            f"Deploy type '{req.deploy_type}' requires the Kubernetes endpoint /api/stop-k8s",
+            error_key="errors.wrong_stop_api",
         )
     enforce_deploy_perm(user, req.deploy_type)
     if not req.server_ids:
-        raise ValidationError("请选择目标服务器", error_key="errors.select_server")
+        raise ValidationError("Please select a target server", error_key="errors.select_server")
     with db.conn() as conn:
         try:
             sid = int(req.server_ids.split(",")[0])
         except (ValueError, IndexError) as e:
-            raise ValidationError("请选择目标服务器", error_key="errors.select_server") from e
+            raise ValidationError("Please select a target server", error_key="errors.select_server") from e
         srv = conn.execute("SELECT * FROM cd_servers WHERE id=?", (sid,)).fetchone()
     if not srv:
-        raise NotFoundError("服务器不存在", error_key="errors.server_not_found")
+        raise NotFoundError("Server not found", error_key="errors.server_not_found")
 
     try:
         password = decrypt_strict(srv["password"] or "")
         ssh_key = decrypt_strict(srv["ssh_key"] or "")
     except DecryptError as e:
         raise AppException(
-            f"服务器「{srv['name']}」凭据解密失败，请检查口令/私钥是否完好，及 SECRET_KEY 是否与加密时一致：{e}",
+            f"Failed to decrypt credentials for server '{srv['name']}': check the password/key and SECRET_KEY: {e}",
             status_code=500,
+            error_key=getattr(e, "error_key", "errors.decrypt_failed"),
+            error_params=getattr(e, "error_params", None),
         ) from e
     target = DeployTarget(
         host=srv["host"],
@@ -162,7 +166,7 @@ def stop(
     )
     deployer = deployer_registry.create(req.deploy_type)
     if deployer is None:
-        raise ValidationError(f"不支持的部署类型: {req.deploy_type}", error_key="errors.unsupported_deploy_type")
+        raise ValidationError(f"Unsupported deploy type: {req.deploy_type}", error_key="errors.unsupported_deploy_type")
 
     return deployer.stop(
         target=target,
@@ -183,29 +187,31 @@ def stop_k8s(
     """K8S 停止 - 按 cd_type 分发到对应 K8S 子模式 Deployer"""
     enforce_deploy_perm(user, "k8s", req.cd_type)
     if not req.server_ids:
-        raise ValidationError("请选择目标集群", error_key="errors.select_cluster")
+        raise ValidationError("Please select a target cluster", error_key="errors.select_cluster")
     try:
         sid = int(req.server_ids.split(",")[0])
     except (ValueError, IndexError) as e:
-        raise ValidationError("请选择目标集群", error_key="errors.select_cluster") from e
+        raise ValidationError("Please select a target cluster", error_key="errors.select_cluster") from e
     with db.conn() as conn:
         srv = conn.execute("SELECT * FROM cd_servers WHERE id=?", (sid,)).fetchone()
     if not srv:
-        raise NotFoundError("集群不存在", error_key="errors.cluster_not_found")
+        raise NotFoundError("Cluster not found", error_key="errors.cluster_not_found")
 
     try:
         pwd = decrypt_strict(srv["password"] or "")
         ssh_key = decrypt_strict(srv["ssh_key"] or "")
     except DecryptError as e:
         raise AppException(
-            f"集群「{srv['name']}」凭据解密失败，请检查口令/私钥是否完好，及 SECRET_KEY 是否与加密时一致：{e}",
+            f"Failed to decrypt credentials for cluster '{srv['name']}': check the password/key and SECRET_KEY: {e}",
             status_code=500,
+            error_key=getattr(e, "error_key", "errors.decrypt_failed"),
+            error_params=getattr(e, "error_params", None),
         ) from e
     host, port, user_srv = srv["host"], srv["port"], srv["user"]
 
     deployer = deployer_registry.create(f"k8s/{req.cd_type}")
     if deployer is None:
-        raise ValidationError(f"不支持的 CD 类型: {req.cd_type}", error_key="errors.unsupported_cd_type")
+        raise ValidationError(f"Unsupported CD type: {req.cd_type}", error_key="errors.unsupported_cd_type")
 
     return deployer.stop(req=req, project=req.project, host=host, port=port, user=user_srv, pwd=pwd, ssh_key=ssh_key)
 
@@ -218,7 +224,7 @@ async def deploy_stream(
 ):
     """实时部署(SSE 流式推送)"""
     if req.deploy_type.startswith("k8s/"):
-        msg = f"部署类型 '{req.deploy_type}' 请使用 K8S 专用接口 /api/deploy-k8s-stream"
+        msg = f"Deploy type '{req.deploy_type}' requires the Kubernetes endpoint /api/deploy-k8s-stream"
 
         async def _err():
             yield f"retry: 3000\ndata: ERROR:{msg}\n\n"

@@ -159,7 +159,9 @@
     "docker": "Docker",
     "podman": "Podman",
     "k8s": "K8S",
-    "selectTarget": "选择目标"
+    "selectTarget": "选择目标",
+    "connectionFailed": "CI 服务连接失败，请联系管理员",
+    "connectionOk": "CI 服务连接正常"
   },
   "ciBuild": {
     "title": "🔧 构建管理",
@@ -199,7 +201,9 @@
     "needParams": "请填写所有必填参数",
     "dynamicHint": "动态参数，请手动输入值",
     "retry": "重试",
-    "cancel": "取消"
+    "cancel": "取消",
+    "retrySuccess": "✅ 已触发重试",
+    "cancelSuccess": "⏹ 已取消"
   },
   "servers": {
     "title": "🖥️ 服务器列表",
@@ -245,7 +249,11 @@
       "user": "用户",
       "type": "类型",
       "typePlaceholder": "请选择类型"
-    }
+    },
+    "connectionSuccess": "连接成功",
+    "detectDone": "探测完成",
+    "detectDoneManual": "探测完成，请手动选择容器类型",
+    "hostTrusted": "已信任主机 {host}:{port}，指纹: SHA256:{fingerprint}{warning}"
   },
   "deploy": {
     "project": "项目",
@@ -297,7 +305,9 @@
     "rollbackOneStepTip": "原生回滚：调用集群命令回到上一版 revision，不需要 tag",
     "rollbackTip": "重放=再部署所选 tag；原生回滚=回退到上一版 revision（fluxcd 无原生回滚，仅支持重放）",
     "submitPending": "⏳ 部署申请已提交，等待审批中",
-    "submitScheduled": "⏰ 已创建定时发布，到点自动执行"
+    "submitScheduled": "⏰ 已创建定时发布，到点自动执行",
+    "scheduledCreatedAt": "定时发布已创建，将在 {time} 自动执行",
+    "submitPendingScheduled": "部署已提交审批，定时在 {time} 自动执行"
   },
   "sshDeploy": {
     "title": "🖥️ 单机部署",
@@ -439,7 +449,8 @@
     "flowActive_approved": "你的部署申请已批准，待你本人执行",
     "flowActive_deploying": "你的部署申请正在执行中",
     "flowView": "查看进度",
-    "activeListTitle": "本项目我的活跃审批单（{n}）"
+    "activeListTitle": "本项目我的活跃审批单（{n}）",
+    "alreadyProcessed": "审批单已处理"
   },
   "logs": {
     "title": "📜 部署记录",
@@ -507,7 +518,16 @@
       "low": "低危 {n} 个",
       "noDetail": "⚠️ 仅有漏洞概览，未返回详细列表",
       "noVulnFound": "✅ 未发现漏洞",
-      "viewInHarbor": "在 Harbor 中查看详情 →"
+      "viewInHarbor": "在 Harbor 中查看详情 →",
+      "colVulnId": "缺陷码",
+      "colSeverity": "严重度",
+      "colComponent": "组件",
+      "colCurrentVersion": "当前版本",
+      "colFixedVersion": "修复版本",
+      "sevCritical": "危急",
+      "sevHigh": "严重",
+      "sevMedium": "中等",
+      "sevLow": "其他"
     },
     "typeBadge": "仓库类型：{type}（harbor=Harbor，registry=标准 registry:2）",
     "typeUnknown": "类型：未知（未能从契约获取）",
@@ -517,12 +537,16 @@
       "hours": "{n}小时",
       "disabled": "🔕 定时同步已关闭",
       "set": "⏱️ 定时同步间隔已设为 {interval}",
-      "fail": "⚠️ 设置失败"
+      "fail": "⚠️ 设置失败",
+      "setMinutes": "定时同步间隔已设置为 {n} 分钟"
     },
     "syncError": "❌ 同步失败：服务器返回异常",
     "syncServerError": "API 返回非 JSON 格式",
     "syncTriggered": "🔄 扫描已触发",
-    "syncTriggerFail": "❌ 触发失败"
+    "syncTriggerFail": "❌ 触发失败",
+    "scanLoadFailed": "加载失败: {msg}",
+    "projectRepoMappingNotFound": "未找到该项目的仓库映射",
+    "scanTriggeredDetail": "扫描已触发，请等待仓库完成后再查看报告"
   },
   "monitor": {
     "disabled": "监控功能未启用，请在 config/app.env 中设置 MONITORING_ENABLED=true",
@@ -589,7 +613,8 @@
     "podmanStats": "✅ Podman Stats",
     "podmanUnavailable": "❌ Podman 不可用",
     "seeSystemResources": "— 请查看系统资源",
-    "fetchFailed": "获取失败"
+    "fetchFailed": "获取失败",
+    "clickForDetails": "点击查看详情"
   },
   "bots": {
     "title": "🔔 通知管理",
@@ -641,7 +666,8 @@
     "testHint": "CI 构建成功后向以下地址 POST JSON：",
     "copyUrl": "复制地址",
     "viewEvents": "查看消息",
-    "back": "返回"
+    "back": "返回",
+    "eventDeleted": "事件已删除"
   },
   "shell": {
     "title": "🖥️ Web Shell",
@@ -856,7 +882,8 @@
     "customResource": "自定义",
     "min": "分钟",
     "on": "启用",
-    "off": "禁用"
+    "off": "禁用",
+    "checkTriggered": "手动告警检测已触发"
   },
   "customMonitor": {
     "title": "⚙️ 自定义资源监控",
@@ -891,7 +918,9 @@
     "updated": "✅ 已更新",
     "deleted": "✅ 已删除",
     "confirmDelete": "确定删除此自定义监控项？",
-    "saveFailed": "❌ 保存失败"
+    "saveFailed": "❌ 保存失败",
+    "emptyOutput": "（空）",
+    "commandFailed": "命令执行失败，请联系管理员"
   },
   "tagPager": {
     "loading": "加载中…",
@@ -1011,6 +1040,36 @@
     "sso_state_invalid": "登录请求已失效（重复回调或授权码超时），请重新发起登录",
     "sso_unavailable": "统一登录服务暂时不可用（无法连接 Devops-Glue，或登录凭据校验未通过），请稍后重试；持续出现请联系管理员",
     "sso_upstream_error": "统一登录服务返回了服务端错误（Devops-Glue 侧的 OIDC 配置问题，例如签名私钥不可用）。请管理员查看 Glue 容器日志中 /oauth/token 的 ERROR 记录，并核对 OIDC_RSA_PRIVATE_KEY / OIDC_KEY_FILE 配置",
-    "wrong_deploy_api": "请使用 K8S 专用接口 /api/deploy-k8s"
+    "wrong_deploy_api": "请使用 K8S 专用接口 /api/deploy-k8s",
+    "decrypt_failed": "凭据解密失败：SECRET_KEY 已更换或密文被篡改",
+    "decrypt_format_invalid": "凭据解密失败：密文格式损坏（非法 base64）：{detail}",
+    "approval_params_invalid": "审批单执行参数已损坏",
+    "deploy_id_or_project_required": "请提供 deploy_id 或 project",
+    "digest_apply_unsupported": "按摘要部署仅支持 set image 模式；YAML apply 的镜像占位符无法携带摘要",
+    "digest_mode_unsupported": "当前部署模式不支持按摘要部署",
+    "digest_unresolved": "无法解析标签“{tag}”的摘要（镜像仓库未同步或不可达）；不能按摘要部署",
+    "flux_kind_invalid": "Flux 资源类型必须为 helmrelease 或 kustomization",
+    "flux_resource_required": "Flux 部署需要资源名称（HelmRelease / Kustomization 的 metadata.name）",
+    "setimage_container_required": "set image 模式需要指定容器名",
+    "wrong_stop_api": "该部署类型请使用 Kubernetes 专用停止端点 /api/stop-k8s",
+    "yaml_path_required": "YAML apply 模式需要填写 YAML 路径或 URL",
+    "approval_cancel_not_allowed": "仅待审批或已批准未执行的单据可撤销",
+    "connection_failed_check": "连接失败，请检查主机配置",
+    "detect_failed": "探测失败，请检查主机配置",
+    "internal_error": "服务器内部错误",
+    "server_unreachable": "服务器不可达，请检查地址、端口、网络",
+    "ssh_auth_failed": "认证失败，请检查用户名/密码/密钥",
+    "ssh_protocol_error": "SSH 协议错误，请检查服务端配置",
+    "tag_not_found": "Tag 不存在",
+    "connection_check_failed": "连接失败，请检查主机地址、端口及网络可达性",
+    "hostKeyFetchFailed": "主机密钥获取失败，请检查服务端 SSH 服务状态",
+    "knownHostsWriteFailed": "本地 known_hosts 写入失败（权限不足），请检查 ~/.cd_service 或项目目录写权限",
+    "trustConnectionCheckFailed": "（主机密钥已保存，但连接验证失败，请检查主机可达性及配置）",
+    "trustCredentialCheckFailed": "（主机密钥已保存，但凭据验证失败，请检查用户名/密码/密钥）",
+    "trustTempKeyWriteFailed": "（本地临时密钥文件写入失败，权限不足）",
+    "trustUnreachable": "（主机密钥已保存，但连接验证失败，服务器不可达）"
+  },
+  "route": {
+    "botCreate": "新建通知"
   }
 }

@@ -46,7 +46,7 @@ def _validate_monitor_command(command: str):
             from backend.exceptions import ValidationError
 
             raise ValidationError(
-                message=f"命令包含危险关键字 '{kw}', 禁止执行",
+                message="Command contains a dangerous keyword and has been blocked",
                 error_key="errors.dangerous_command",
             )
 
@@ -310,11 +310,14 @@ def _diagnose_parse(raw: str, metrics: list[dict]) -> dict | None:
         "matched_headers": matched_headers,
         "unmatched_keys": unmatched_keys,
         "hint": (
-            "field_key 需与输出表头精确匹配(区分大小写)."
-            "如果表头是中文(如'已用%'), 请将 field_key 改为对应中文,"
-            "或在命令前加 LANG=C 强制英文输出(如 LANG=C df -h)."
+            "field_key must exactly match the output header (case-sensitive). "
+            "If the header is Chinese (e.g. '已用%'), set field_key to that Chinese text, "
+            "or prepend LANG=C to force English output (e.g. LANG=C df -h)."
             if unmatched_keys and len(unmatched_keys) == len(configured_keys)
             else ""
+        ),
+        "hint_key": (
+            "customMonitor.fieldKeyHint" if unmatched_keys and len(unmatched_keys) == len(configured_keys) else ""
         ),
     }
 
@@ -375,7 +378,10 @@ def create_monitor(
         new_id = cur.lastrowid
         if req.metrics:
             _save_metrics(conn, new_id, req.metrics)
-    return ok(message=f"监控项 '{req.name}' 已创建")
+    return ok(
+        message=f"Monitor '{req.name}' created",
+        message_key="customMonitor.created",
+    )
 
 
 @router.put("/{monitor_id}")
@@ -390,7 +396,7 @@ def update_monitor(
     with db.conn() as conn:
         existing = conn.execute("SELECT id FROM cd_custom_monitors WHERE id=?", (monitor_id,)).fetchone()
         if not existing:
-            raise NotFoundError("监控项不存在", error_key="errors.monitor_not_found")
+            raise NotFoundError("Monitor not found", error_key="errors.monitor_not_found")
 
         conn.execute(
             "UPDATE cd_custom_monitors SET name=?, command=?, output_format=?, description=?, "
@@ -406,7 +412,10 @@ def update_monitor(
             ),
         )
         _save_metrics(conn, monitor_id, req.metrics)
-    return ok(message=f"监控项 '{req.name}' 已更新")
+    return ok(
+        message=f"Monitor '{req.name}' updated",
+        message_key="customMonitor.updated",
+    )
 
 
 @router.delete("/{monitor_id}")
@@ -419,7 +428,7 @@ def delete_monitor(
     with db.conn() as conn:
         conn.execute("DELETE FROM cd_custom_monitor_metrics WHERE monitor_id=?", (monitor_id,))
         conn.execute("DELETE FROM cd_custom_monitors WHERE id=?", (monitor_id,))
-    return ok(message="监控项已删除")
+    return ok(message="Monitor deleted", message_key="customMonitor.deleted")
 
 
 @router.post("/{monitor_id}/test")
@@ -482,7 +491,8 @@ def test_monitor(
                     "host": server.get("host", "?"),
                     "output": "",
                     "parsed": [],
-                    "error": "命令执行失败, 请联系管理员",
+                    "error": "Command execution failed. Please contact the administrator.",
+                    "error_key": "customMonitor.commandFailed",
                 }
             )
 

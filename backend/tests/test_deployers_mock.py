@@ -304,7 +304,7 @@ class TestComposeDeployer(unittest.TestCase):
         flags = "CD_ENGINE_DOCKER=1\nCD_ENGINE_PODMAN=1\nCD_COMPOSE_V1=1\nCD_COMPOSE_PODMAN=1"
         result, cmds = self._run_remote(target, self._remote_handler, flags)
         self.assertEqual(result.status, "failed")
-        self.assertIn("明确指定", result.output)
+        self.assertIn("select the server type explicitly", result.output)
         self.assertEqual(len(cmds), 1)
 
     def test_remote_podman_compose_binary_login_uses_authfile(self):

@@ -32,7 +32,7 @@ router = APIRouter(tags=["auth"])
 
 _STATE_COOKIE = "cd_oidc_state"
 _STATE_TTL = 600
-_LABEL = "OIDC 登录"
+_LABEL = "OIDC login"
 
 
 def _login_redirect(error_key: str, missing: list[str] | None = None, params: dict | None = None) -> RedirectResponse:
@@ -69,7 +69,7 @@ def _require_oidc_config(request: Request) -> RedirectResponse | None:
     missing = settings.oidc_missing_settings()
     if not missing:
         return None
-    logger.error("%s 缺少必填配置：%s", _LABEL, ", ".join(missing))
+    logger.error("%s is missing required configuration: %s", _LABEL, ", ".join(missing))
     if _is_browser_navigation(request):
         return _login_redirect("errors.oidc_not_configured", missing)
     return None
@@ -79,7 +79,7 @@ def _raise_not_configured() -> None:
     """必填项缺失(XHR / 脚本路径):503 + error_key,与导航路径同一份缺失清单."""
     missing = settings.oidc_missing_settings()
     raise AppException(
-        f"OIDC 未配置完成，缺少 {' / '.join(missing)}",
+        f"OIDC is not configured: missing {' / '.join(missing)}",
         503,
         error_key="errors.oidc_not_configured",
         error_params={"items": ", ".join(missing)},
@@ -92,7 +92,7 @@ def _nav_fail(request: Request, error_key: str, params: dict | None = None) -> R
     非导航返回 None:调用方按各自原语义继续(抛 AppException / 返回 JSON).
     """
     if _is_browser_navigation(request):
-        logger.info("%s 失败 → 回登录页提示 %s", _LABEL, error_key)
+        logger.info("%s failed; redirecting to login page with notice %s", _LABEL, error_key)
         return _login_redirect(error_key, params=params)
     return None
 
@@ -129,7 +129,7 @@ def start(request: Request, db: Database = Depends(get_db), retry: str = ""):
     try:
         url = oidc.authorize_url(state, nonce)
     except AppException as exc:
-        logger.warning("%s 发起失败：%s", _LABEL, exc.message)
+        logger.warning("%s start failed: %s", _LABEL, exc.message)
         nav = _nav_fail(request, exc.error_key or "errors.sso_unavailable")
         if nav is not None:
             return nav
@@ -197,26 +197,33 @@ def callback(
     retried = len(parts) > 2 and parts[2] == "1"
 
     if error:
-        logger.warning("%s 授权被拒绝：error=%s", _LABEL, error)
+        logger.warning("%s authorization denied: error=%s", _LABEL, error)
         return _json_error(
-            request, 400, "SSO 授权未完成（Glue 返回 error），请重新发起登录", nav_key="errors.sso_denied"
+            request,
+            400,
+            "SSO sign-in was not completed (Glue returned an error). Please sign in again",
+            nav_key="errors.sso_denied",
         )
     if not code or not state:
-        return _json_error(request, 400, "OIDC 回调缺少 code / state 参数", nav_key="errors.sso_state_invalid")
+        return _json_error(
+            request, 400, "OIDC callback is missing code / state parameters", nav_key="errors.sso_state_invalid"
+        )
     if not expected_state or not secrets.compare_digest(state.encode(), expected_state.encode()):
-        logger.warning("%s state 校验失败（cookie 缺失或已消费），拒绝回调", _LABEL)
-        return _json_error(request, 400, "OIDC state 校验失败，请重新发起登录", nav_key="errors.sso_state_invalid")
+        logger.warning("%s state validation failed (cookie missing or already consumed); rejecting callback", _LABEL)
+        return _json_error(
+            request, 400, "OIDC state validation failed. Please sign in again", nav_key="errors.sso_state_invalid"
+        )
 
     try:
         tokens = oidc.exchange_code(code)
         username = oidc.verify_id_token(tokens["id_token"], expected_nonce)
     except oidc.OidcError as exc:
         if exc.invalid_grant and not retried:
-            logger.info("%s 授权码失效，静默重走授权流程", _LABEL)
+            logger.info("%s authorization code expired; silently restarting the authorization flow", _LABEL)
             restart = RedirectResponse("/api/auth/oidc/start?retry=1", status_code=302)
             restart.delete_cookie(_STATE_COOKIE, path="/")
             return restart
-        logger.warning("%s 校验失败：%s", _LABEL, exc.message)
+        logger.warning("%s validation failed: %s", _LABEL, exc.message)
         return _json_error(
             request,
             400 if exc.invalid_grant else 502,
@@ -228,9 +235,9 @@ def callback(
         ident = glue_identity.get_identity(username)
     except AppException as exc:
         if exc.status_code in (401, 403):
-            logger.warning("%s 身份不可用（%s）：%s", _LABEL, username, exc.message)
+            logger.warning("%s identity unavailable (%s): %s", _LABEL, username, exc.message)
             return _login_redirect(exc.error_key or "errors.identity_unavailable")
-        logger.warning("%s 身份查询失败（%s）：%s", _LABEL, username, exc.message)
+        logger.warning("%s identity lookup failed (%s): %s", _LABEL, username, exc.message)
         return _json_error(request, 502, exc.message, nav_key=exc.error_key or "errors.sso_unavailable")
 
     if _identity_disabled(ident):
@@ -241,7 +248,7 @@ def callback(
     with db.conn() as conn:
         token = _create_session(conn, ident["username"])
 
-    logger.info("%s 成功：%s", _LABEL, ident["username"])
+    logger.info("%s succeeded: %s", _LABEL, ident["username"])
     resp = RedirectResponse("/", status_code=302)
     resp.set_cookie(
         "cd_token",

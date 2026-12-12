@@ -56,13 +56,19 @@ def get_scan_report(
     except RegistryPermissionDeniedError as e:
         # 仓库账号无查询权限(401/403):明确提示,不落 500
         logger.error("Registry permission denied", exc_info=e)
-        raise ValidationError("镜像仓库账号没有查询权限", error_key="errors.registry_permission_denied") from e
+        raise ValidationError(
+            "The registry account has no query permission", error_key="errors.registry_permission_denied"
+        ) from e
     if result is None:
-        raise NotFoundError("扫描报告未找到", error_key="errors.scan_report_not_found")
+        raise NotFoundError("Scan report not found", error_key="errors.scan_report_not_found")
     if isinstance(result, dict) and "error" in result:
         # 透传 service 自带的 error_key(如"该仓库类型不支持漏洞扫描"),前端据此给出准确提示;
         # 没有 error_key 的(Tag 不存在等)归入扫描报告错误
-        raise NotFoundError(result["error"], error_key=result.get("error_key", "errors.scan_report_error"))
+        raise NotFoundError(
+            result["error"],
+            error_key=result.get("error_key", "errors.scan_report_error"),
+            error_params=result.get("error_params"),
+        )
     return result
 
 
@@ -80,16 +86,22 @@ def trigger_scan(
         if not result.get("ok"):
             # 优先透传 service 给出的 error_key(如 errors.scan_unsupported)
             raise ValidationError(
-                result.get("error", "触发失败"),
+                result.get("error", "Scan trigger failed"),
                 error_key=result.get("error_key", "errors.scan_trigger_failed"),
+                error_params=result.get("error_params"),
             )
         return result
     except RegistryPermissionDeniedError as e:
         logger.error("Registry permission denied", exc_info=e)
-        raise ValidationError("镜像仓库账号没有查询权限", error_key="errors.registry_permission_denied") from e
+        raise ValidationError(
+            "The registry account has no query permission", error_key="errors.registry_permission_denied"
+        ) from e
     except HarborUnavailableError as e:
         logger.error("Harbor unavailable", exc_info=e)
-        raise ServiceUnavailableError("Harbor 服务不可用，请联系管理员", error_key="errors.harbor_unavailable") from e
+        raise ServiceUnavailableError(
+            "Registry service unavailable. Please contact the administrator",
+            error_key="errors.harbor_unavailable",
+        ) from e
 
 
 @router.post("/sync")
@@ -106,7 +118,10 @@ def trigger_sync(
         return svc.sync_all()
     except HarborUnavailableError as e:
         logger.error("Harbor unavailable", exc_info=e)
-        raise ServiceUnavailableError("Harbor 服务不可用，请联系管理员", error_key="errors.harbor_unavailable") from e
+        raise ServiceUnavailableError(
+            "Registry service unavailable. Please contact the administrator",
+            error_key="errors.harbor_unavailable",
+        ) from e
 
 
 @router.get("/config")
@@ -120,7 +135,10 @@ def get_sync_config(
         return {"interval": svc.get_sync_interval(), **svc.get_registry_meta()}
     except Exception as e:
         logger.error("get_sync_config error", exc_info=e)
-        raise ServiceUnavailableError("读取配置失败，请联系管理员", error_key="errors.sync_config_read_failed") from e
+        raise ServiceUnavailableError(
+            "Failed to read configuration. Please contact the administrator",
+            error_key="errors.sync_config_read_failed",
+        ) from e
 
 
 @router.put("/config")
@@ -131,13 +149,27 @@ def update_sync_config(
 ):
     """更新定时同步间隔(分钟,0=关闭)"""
     if body.interval < 0:
-        raise ValidationError("间隔不能为负数", error_key="errors.negative_interval")
+        raise ValidationError("Sync interval cannot be negative", error_key="errors.negative_interval")
     try:
         svc = RegistryService(db)
         svc.set_sync_interval(body.interval)
     except Exception as e:
         logger.error("update_sync_config error", exc_info=e)
-        raise ServiceUnavailableError("保存配置失败，请联系管理员", error_key="errors.sync_config_save_failed") from e
+        raise ServiceUnavailableError(
+            "Failed to save configuration. Please contact the administrator",
+            error_key="errors.sync_config_save_failed",
+        ) from e
     if body.interval <= 0:
-        return {"ok": True, "interval": 0, "detail": "定时同步已关闭"}
-    return {"ok": True, "interval": body.interval, "detail": f"定时同步已设为每 {body.interval} 分钟"}
+        return {
+            "ok": True,
+            "interval": 0,
+            "detail": "Scheduled sync disabled",
+            "detail_key": "registry.syncInterval.disabled",
+        }
+    return {
+        "ok": True,
+        "interval": body.interval,
+        "detail": f"Scheduled sync set to every {body.interval} minutes",
+        "detail_key": "registry.syncInterval.setMinutes",
+        "detail_params": {"n": body.interval},
+    }

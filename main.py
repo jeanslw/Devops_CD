@@ -62,35 +62,40 @@ async def lifespan(app: FastAPI):
     db = Database()
     if not settings.oidc_ready():
         logging.getLogger(__name__).error(
-            "OIDC 登录缺少必填项：%s，SSO 登录会失败。OIDC_ISSUER 在 config/app.env 或根 .env 配置，"
-            "CD_OIDC_SECRET / CD_OIDC_REDIRECT_URI 在根 .env 配置",
-            "、".join(settings.oidc_missing_settings()),
+            "OIDC login is missing required settings: %s; SSO login will fail. "
+            "Set OIDC_ISSUER in config/app.env or the root .env, "
+            "and CD_OIDC_SECRET / CD_OIDC_REDIRECT_URI in the root .env",
+            ", ".join(settings.oidc_missing_settings()),
         )
     try:
         state = db.cd_integration_state()
         if not state.enabled:
             logging.getLogger(__name__).warning(
-                "Devops-CD 尚未启用（契约端点返回 enabled 不为 1）："
-                "登录与所有接口均被拒绝（503 errors.cd_not_enabled）。%s",
+                "Devops-CD is not enabled (contract endpoint did not return enabled=1): "
+                "login and all endpoints are rejected (503 errors.cd_not_enabled). %s",
                 cd_not_enabled_hint(),
             )
         else:
             missing = db.cd_missing_tables()
             if missing:
                 logging.getLogger(__name__).error(
-                    "CD 数据表未建全（缺失 %d 张：%s；provision=%s）：%s —— 当前登录与所有接口均被拒绝（503）",
+                    "CD tables are incomplete (%d missing: %s; provision=%s): %s -- "
+                    "login and all endpoints are currently rejected (503)",
                     len(missing),
-                    "、".join(missing),
+                    ", ".join(missing),
                     state.provision,
                     cd_deploy_hint(db.driver, state.provision),
                 )
     except ContractUnavailableError as e:
         logging.getLogger(__name__).error(
-            "无法读取集成服务契约：%s —— 请求将返回 503 errors.ci_contract_unreachable", e.message
+            "Cannot read the integration service contract: %s -- requests will return 503 errors.ci_contract_unreachable",
+            e.message,
         )
     except DatabaseUnavailableError as e:
         logging.getLogger(__name__).error(
-            "数据库当前不可用（驱动 %s）：%s —— 请求将返回 503 errors.db_unavailable", db.driver, e.message
+            "Database currently unavailable (driver %s): %s -- requests will return 503 errors.db_unavailable",
+            db.driver,
+            e.message,
         )
     except Exception:  # 探测故障不阻断启动
         logging.getLogger(__name__).exception("cd_missing_tables check failed")
@@ -210,7 +215,7 @@ async def unhandled_exception_handler(request, exc: Exception):
     logging.getLogger(__name__).error("Unhandled exception: %s: %s", type(exc).__name__, exc, exc_info=exc)
     return JSONResponse(
         status_code=500,
-        content={"success": False, "error": "服务器内部错误", "error_key": "errors.internal_error", "code": 500},
+        content={"success": False, "error": "Internal server error", "error_key": "errors.internal_error", "code": 500},
     )
 
 

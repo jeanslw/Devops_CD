@@ -28,9 +28,11 @@ def _resolve_secret() -> str:
     """返回派生 Fernet 密钥的原始秘密:env SECRET_KEY > 密钥文件 > 自动生成并写入文件."""
     raw = settings.secret_key.strip()
     if raw in _INSECURE_DEFAULT_KEYS:
-        print("[WARN] SECRET_KEY 使用了公开的示例默认值，已忽略并改用随机密钥。")
-        print("[WARN] 请在 .env 中配置随机 SECRET_KEY（openssl rand -base64 32），")
-        print("[WARN]       否则已保存的服务器口令/私钥需要重新录入。")
+        print(
+            "[WARN] SECRET_KEY is set to a public sample default value; it has been ignored and a random key is used instead."
+        )
+        print("[WARN] Configure a random SECRET_KEY in .env (openssl rand -base64 32);")
+        print("[WARN]       otherwise saved server passwords / private keys must be re-entered.")
         raw = ""
     if raw:
         return raw
@@ -41,8 +43,8 @@ def _resolve_secret() -> str:
             stored = key_file.read_text(encoding="utf-8").strip()
         except (OSError, UnicodeDecodeError) as exc:
             raise RuntimeError(
-                f"密钥文件 {key_file} 存在但读取失败（{exc}）。"
-                "请检查文件权限与内容，或备份后删除该文件并配置 SECRET_KEY。"
+                f"Key file {key_file} exists but could not be read ({exc}). "
+                "Check file permissions and contents, or back up and delete the file and configure SECRET_KEY."
             ) from exc
         if stored:
             return stored
@@ -52,14 +54,12 @@ def _resolve_secret() -> str:
         key_file.write_text(new_key, encoding="utf-8")
     except OSError as exc:
         raise RuntimeError(
-            f"SECRET_KEY 未配置，且密钥文件 {key_file} 写入失败（容器只读 / 目录不可写）。"
-            "必须在 .env 中设置随机 SECRET_KEY（openssl rand -base64 32）。"
-            f" / SECRET_KEY is unset and the key file {key_file} cannot be written "
+            f"SECRET_KEY is unset and the key file {key_file} cannot be written "
             "(read-only filesystem or unwritable directory). "
             "Set a random SECRET_KEY in .env (openssl rand -base64 32)."
         ) from exc
-    print(f"[WARN] SECRET_KEY 未配置，已自动生成并保存到 {key_file}")
-    print("[WARN] 请妥善保管该文件，丢失后将无法解密已有数据。")
+    print(f"[WARN] SECRET_KEY is unset; a random key was generated and saved to {key_file}")
+    print("[WARN] Keep this file safe; existing data cannot be decrypted if it is lost.")
     return new_key
 
 
@@ -162,10 +162,14 @@ def decrypt(value: str) -> str:
                 return fallback.decrypt(token).decode("utf-8")
             except InvalidToken:
                 continue
-        logging.getLogger(__name__).warning("decrypt failed: SECRET_KEY 已更换或密文被篡改，该字段按空值处理")
+        logging.getLogger(__name__).warning(
+            "decrypt failed: SECRET_KEY was changed or the ciphertext was tampered with; treating the field as empty"
+        )
         return ""
     except ValueError:
-        logging.getLogger(__name__).error("decrypt failed: 密文格式损坏（非法 base64），该字段按空值处理")
+        logging.getLogger(__name__).error(
+            "decrypt failed: malformed ciphertext (invalid base64); treating the field as empty"
+        )
         return ""
 
 
@@ -175,6 +179,10 @@ class DecryptError(Exception):
     用于 SSH 等会把密文当凭据的路径:失败时不再静默返回空串(空密码去连 SSH 会表现为
     认证失败且密钥配错不报错),而是抛异常由调用方转 500/503.
     """
+
+    def __init__(self, message: str, error_key: str = "errors.decrypt_failed"):
+        super().__init__(message)
+        self.error_key = error_key
 
 
 def decrypt_strict(value: str) -> str:
@@ -197,9 +205,14 @@ def decrypt_strict(value: str) -> str:
                 return fallback.decrypt(token).decode("utf-8")
             except InvalidToken:
                 continue
-        raise DecryptError("凭据解密失败:SECRET_KEY 已更换或密文被篡改") from None
+        raise DecryptError(
+            "Credential decryption failed: SECRET_KEY was changed or the ciphertext was tampered with"
+        ) from None
     except ValueError as exc:
-        raise DecryptError(f"凭据解密失败:密文格式损坏(非法 base64):{exc}") from exc
+        raise DecryptError(
+            f"Credential decryption failed: malformed ciphertext (invalid base64): {exc}",
+            error_key="errors.decrypt_format_invalid",
+        ) from exc
 
 
 def decrypt_server_row(row: dict) -> dict:

@@ -15,5 +15,7 @@ def list_users(_user: dict = Depends(require_perm("cd.deploy.approve"))):
     try:
         users = get_ci_client().list_users()
     except CiClientError as e:
-        raise ServiceUnavailableError("CI 服务不可用，请联系管理员", error_key="errors.ci_service_unavailable") from e
+        raise ServiceUnavailableError(
+            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
+        ) from e
     return [{"username": u["username"], "role": u["role"]} for u in users if u.get("username")]

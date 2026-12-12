@@ -36,7 +36,7 @@ def _artifact_digest_value(artifact_digest: str) -> str:
         return digest
     import logging
 
-    logging.getLogger(__name__).warning("artifact_digest 超长(%d 字符)，已按空值落库", len(digest))
+    logging.getLogger(__name__).warning("artifact_digest is too long (%d chars); storing an empty value", len(digest))
     return ""
 
 
@@ -330,7 +330,9 @@ def start_deploy_record(
             )
         except Exception as e:
             if _is_integrity_error(e):
-                raise ValueError(f"项目 '{project}' 已有部署进行中，请等待完成或取消后再试") from e
+                raise ValueError(
+                    f"A deployment is already running for project '{project}'; wait for it to finish or cancel it before retrying"
+                ) from e
             raise
         return getattr(cur, "lastrowid", 0) or 0
 
@@ -411,7 +413,9 @@ def claim_pending_deploy_record(db, *, project: str, approval_id: int) -> int:
             )
         except Exception as e:
             if _is_integrity_error(e):
-                raise ValueError(f"项目 '{project}' 已有部署进行中，请等待完成或取消后再试") from e
+                raise ValueError(
+                    f"A deployment is already running for project '{project}'; wait for it to finish or cancel it before retrying"
+                ) from e
             raise
         return row["id"] if (getattr(cur, "rowcount", 0) or 0) > 0 else 0
 

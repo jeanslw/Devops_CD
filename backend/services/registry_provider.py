@@ -52,8 +52,8 @@ def registry_base_url() -> str:
     _, url = contract_registry_hints()
     if not url:
         raise RegistryConfigError(
-            "未取到镜像仓库地址：地址由 Glue 契约端点 GET /api/integration/services/cd 下发，"
-            "需 Glue 2.11 及以上，且 CI_API_URL / CI_API_TOKEN 可访问该端点"
+            "Registry address not found: it is delivered by the Glue contract endpoint "
+            "GET /api/integration/services/cd, requires Glue 2.11+ and CI_API_URL / CI_API_TOKEN access"
         )
     # 契约里的地址可能带 scheme（运维填了 http://...）。部署登录（docker login）与镜像引用
     # 只接受 host[:port]，这里统一剥掉 scheme 与尾部斜杠。
@@ -99,7 +99,9 @@ def base_url_candidates(raw: str) -> list[str]:
     """镜像仓库地址候选:已带 scheme 则原样,否则先 https 后 http"""
     raw = (raw or "").strip().rstrip("/")
     if not raw:
-        raise RegistryConfigError("未取到镜像仓库地址：地址由 Glue 契约端点下发（需 Glue 2.11 及以上）")
+        raise RegistryConfigError(
+            "Registry address not found: it is delivered by the Glue contract endpoint (requires Glue 2.11+)"
+        )
     if raw.startswith("http://") or raw.startswith("https://"):
         return [raw]
     return [f"https://{raw}", f"http://{raw}"]
@@ -168,17 +170,17 @@ class RegistryV2Provider(RegistryProvider):
         except CiClientError as e:
             code = e.status_code
             if code in (401, 403):
-                raise RegistryPermissionDeniedError(f"镜像仓库拒绝访问（HTTP {code}）: {path}")
+                raise RegistryPermissionDeniedError(f"Registry access denied (HTTP {code}): {path}")
             if code == 404:
                 return []
-            raise HarborUnavailableError(f"镜像仓库不可用：{e}") from e
+            raise HarborUnavailableError(f"Registry unavailable: {e}") from e
 
     def _fetch_all_tags(self, path: str) -> list:
         first = self._get(path, params={"page": 1, "page_size": self.TAGS_PAGE_SIZE})
         if isinstance(first, list):
             return first
         if not isinstance(first, dict) or not isinstance(first.get("items"), list):
-            raise HarborUnavailableError(f"镜像 tags 响应格式错误：{path}")
+            raise HarborUnavailableError(f"Unexpected image tags response format: {path}")
 
         all_tags = list(first["items"])
         raw_total_pages = first.get("total_pages", 1)
@@ -187,18 +189,18 @@ class RegistryV2Provider(RegistryProvider):
         try:
             total_pages = int(raw_total_pages)
         except (TypeError, ValueError) as exc:
-            raise HarborUnavailableError(f"镜像 tags 分页元数据错误：{path}") from exc
+            raise HarborUnavailableError(f"Invalid image tags pagination metadata: {path}") from exc
         if total_pages < 1:
-            raise HarborUnavailableError(f"镜像 tags 分页元数据错误：total_pages={total_pages}")
+            raise HarborUnavailableError(f"Invalid image tags pagination metadata: total_pages={total_pages}")
         if total_pages > self.TAGS_MAX_PAGES:
             raise HarborUnavailableError(
-                f"镜像 tags 超过同步上限：total_pages={total_pages}, max_pages={self.TAGS_MAX_PAGES}"
+                f"Image tags exceed the sync limit: total_pages={total_pages}, max_pages={self.TAGS_MAX_PAGES}"
             )
 
         for p in range(2, total_pages + 1):
             page = self._get(path, params={"page": p, "page_size": self.TAGS_PAGE_SIZE})
             if not isinstance(page, dict) or not isinstance(page.get("items"), list):
-                raise HarborUnavailableError(f"镜像 tags 第 {p} 页响应格式错误：{path}")
+                raise HarborUnavailableError(f"Unexpected image tags response format on page {p}: {path}")
             all_tags.extend(page["items"])
         return all_tags
 
