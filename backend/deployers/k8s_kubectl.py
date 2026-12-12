@@ -87,9 +87,11 @@ class KubectlDeployer(K8sSubDeployer):
                 if not yaml_path or yaml_path.startswith(("http://", "https://")):
                     return {
                         "success": False,
-                        "output": "manifest 模式需要在集群上可直接访问的本地 YAML 路径（不支持 URL）",
+                        "output": "manifest mode requires a local YAML path accessible on the cluster (URLs are not supported)",
                     }
-                warning = "⚠️ manifest 模式会删除该 YAML 中声明的全部资源（含 Service/ConfigMap 等）。\n"
+                warning = (
+                    "⚠️ manifest mode deletes all resources declared in this YAML (including Services/ConfigMaps).\n"
+                )
                 cmd = f"kubectl delete{ns_flag} -f {shlex.quote(yaml_path)}"
             else:
                 cmd = f"kubectl delete deployment/{shlex.quote(name)}{ns_flag}"
@@ -282,7 +284,7 @@ class KubectlDeployer(K8sSubDeployer):
                         ),
                     )
 
-            status_text = "验证部署: ✅ 部署成功！" if is_ok else "验证部署: ❌ 部署失败！"
+            status_text = "Verification: ✅ deployment successful!" if is_ok else "Verification: ❌ deployment failed!"
             result = (
                 f"Workload: deployment/{deploy_name} container={container}\n"
                 f"Image: {before_image} -> {after_image or image}\n\n"
@@ -404,7 +406,11 @@ class KubectlDeployer(K8sSubDeployer):
             _log(callback, S("deploy_log.verifying_app"))
 
             before = _kubectl_pods(ssh, deploy_name, effective_ns)
-            before_text = f"当前运行版本:\n{before or '(无)'}" if before.strip() else "当前运行版本: (无)"
+            before_text = (
+                f"Running version before deploy://n{before or '(none)'}"
+                if before.strip()
+                else "Running version before deploy: (none)"
+            )
             before_pods = {b.split()[0] for b in before.split("\n") if b.strip()} if before else set()
 
             is_first_deploy = False
@@ -507,10 +513,10 @@ class KubectlDeployer(K8sSubDeployer):
                 _log(callback, S("deploy_log.image_assert_ok", image=image))
                 _log(callback, S("deploy_log.verify_ok"))
                 result = (
-                    f"{before_text}\n\n开始部署:\n"
+                    f"{before_text}\n\nStarting deployment://n"
                     + "\n".join(deploy_log)
-                    + f"\n\n{rollout_output}\n\n部署后运行版本:\n{after}"
-                    + f"\n\n已部署: {running_count} 个 Running Pod\n\n验证部署: ✅ 部署成功！"
+                    + f"\n\n{rollout_output}\n\nRunning version after deploy://n{after}"
+                    + f"\n\nDeployed: {running_count} Running Pod(s)\n\nVerification: ✅ deployment successful!"
                 )
             else:
                 if assert_error:
@@ -522,11 +528,11 @@ class KubectlDeployer(K8sSubDeployer):
                 else:
                     _log(callback, S("deploy_log.verify_fail_timeout"))
                 result = (
-                    f"{before_text}\n\n开始部署:\n"
+                    f"{before_text}\n\nStarting deployment://n"
                     + "\n".join(deploy_log)
-                    + f"\n\n{rollout_output}\n\n部署后运行版本:\n{after}"
-                    + "\n\n验证部署: ❌ 部署失败！"
-                    + (f"\n实际镜像: {assert_error}\n期望镜像: {image}" if assert_error else "")
+                    + f"\n\n{rollout_output}\n\nRunning version after deploy://n{after}"
+                    + "\n\nVerification: ❌ deployment failed!"
+                    + (f"\nActual image: {assert_error}\nExpected image: {image}" if assert_error else "")
                 )
 
             return {"success": is_ok, "output": result[: settings.log_truncate_chars]}

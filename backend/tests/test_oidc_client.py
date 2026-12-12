@@ -160,7 +160,7 @@ class TestIdTokenVerification(_OidcSettingsMixin, unittest.TestCase):
     def test_tampered_signature_rejected(self):
         with self.assertRaises(oidc.OidcError) as ctx:
             self._verify(_id_token(_claims(), tamper=True))
-        self.assertIn("验签", ctx.exception.message)
+        self.assertIn("verification failed", ctx.exception.message)
         self.assertEqual(ctx.exception.status_code, 502)
 
     def test_alg_other_than_rs256_rejected(self):
@@ -178,7 +178,7 @@ class TestIdTokenVerification(_OidcSettingsMixin, unittest.TestCase):
     def test_iss_mismatch_rejected(self):
         with self.assertRaises(oidc.OidcError) as ctx:
             self._verify(_id_token(_claims(iss="https://evil.example.com")))
-        self.assertIn("iss 不匹配", ctx.exception.message)
+        self.assertIn("iss mismatch", ctx.exception.message)
 
     def test_iss_trailing_slash_tolerated(self):
         self.assertEqual(self._verify(_id_token(_claims(iss=f"{_ISSUER}/"))), "alice")
@@ -186,7 +186,7 @@ class TestIdTokenVerification(_OidcSettingsMixin, unittest.TestCase):
     def test_aud_mismatch_rejected(self):
         with self.assertRaises(oidc.OidcError) as ctx:
             self._verify(_id_token(_claims(aud="other-client")))
-        self.assertIn("aud 不匹配", ctx.exception.message)
+        self.assertIn("aud mismatch", ctx.exception.message)
 
     def test_aud_list_containing_client_id_accepted(self):
         self.assertEqual(self._verify(_id_token(_claims(aud=["other", "cd"]))), "alice")
@@ -194,7 +194,7 @@ class TestIdTokenVerification(_OidcSettingsMixin, unittest.TestCase):
     def test_expired_token_rejected(self):
         with self.assertRaises(oidc.OidcError) as ctx:
             self._verify(_id_token(_claims(exp=int(time.time()) - 3600)))
-        self.assertIn("已过期", ctx.exception.message)
+        self.assertIn("expired", ctx.exception.message)
 
     def test_exp_within_clock_skew_accepted(self):
         self.assertEqual(self._verify(_id_token(_claims(exp=int(time.time()) - 30))), "alice")
@@ -202,7 +202,7 @@ class TestIdTokenVerification(_OidcSettingsMixin, unittest.TestCase):
     def test_future_iat_rejected(self):
         with self.assertRaises(oidc.OidcError) as ctx:
             self._verify(_id_token(_claims(iat=int(time.time()) + 3600)))
-        self.assertIn("iat 在未来", ctx.exception.message)
+        self.assertIn("iat is in the future", ctx.exception.message)
 
     def test_nonce_mismatch_rejected(self):
         with self.assertRaises(oidc.OidcError) as ctx:
@@ -216,12 +216,12 @@ class TestIdTokenVerification(_OidcSettingsMixin, unittest.TestCase):
     def test_no_username_claim_rejected(self):
         with self.assertRaises(oidc.OidcError) as ctx:
             self._verify(_id_token(_claims(preferred_username="", sub="")))
-        self.assertIn("用户名", ctx.exception.message)
+        self.assertIn("username", ctx.exception.message)
 
     def test_malformed_token_rejected(self):
         with self.assertRaises(oidc.OidcError) as ctx:
             self._verify("not-a-jwt")
-        self.assertIn("结构非法", ctx.exception.message)
+        self.assertIn("Malformed id_token structure", ctx.exception.message)
 
     def test_b64url_decode_without_padding(self):
         self.assertEqual(oidc._b64url_decode("YWJj"), b"abc")
@@ -251,7 +251,7 @@ class TestAuthorizeAndTokenExchange(_OidcSettingsMixin, unittest.TestCase):
             sess.get.return_value = resp
             with self.assertRaises(oidc.OidcError) as ctx:
                 oidc._fetch_discovery()
-        self.assertIn("issuer 不一致", ctx.exception.message)
+        self.assertIn("issuer mismatch", ctx.exception.message)
 
     def test_discovery_requires_core_endpoints(self):
         resp = MagicMock(status_code=200)

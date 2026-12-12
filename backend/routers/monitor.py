@@ -96,7 +96,7 @@ def probe_monitor_server(
 ):
     """探测单台服务器的监控能力(SSH),结果缓存 monitor_cache_servers 秒;失败返回 status=error"""
     if not settings.monitoring_enabled:
-        raise ValidationError("监控功能未启用", error_key="errors.monitoring_disabled")
+        raise ValidationError("Monitoring is disabled", error_key="errors.monitoring_disabled")
 
     cache_key = f"servers:{server_id}"
     cached = _cache_get(cache_key)
@@ -106,7 +106,7 @@ def probe_monitor_server(
     with db.conn() as conn:
         srv = conn.execute("SELECT * FROM cd_servers WHERE id=?", (server_id,)).fetchone()
     if not srv:
-        raise NotFoundError("服务器不存在", error_key="errors.server_not_found")
+        raise NotFoundError("Server not found", error_key="errors.server_not_found")
 
     entry = _probe_server(srv)
     _cache_set(cache_key, entry)
@@ -142,7 +142,8 @@ def _probe_server(srv) -> dict:
             entry["has_metrics_server"] = bool(ms_out.strip())
             if not entry["has_metrics_server"] and not entry["has_prometheus"]:
                 entry["status"] = "unavailable"
-                entry["hint"] = "未安装 metrics-server 或 Prometheus"
+                entry["hint"] = "metrics-server or Prometheus is not installed."
+                entry["hint_key"] = "monitor.metricsOrPrometheusMissing"
             else:
                 entry["status"] = "available"
 
@@ -153,30 +154,37 @@ def _probe_server(srv) -> dict:
             entry["status"] = "available"
             if not _ssh_cmd(ssh, cli + " ps --format 'ok' 2>/dev/null | head -1"):
                 entry["status"] = "unavailable"
-                entry["hint"] = f"{engine_name} 不可用或权限不足"
+                entry["hint"] = f"{engine_name} is unavailable or permission is denied."
+                entry["hint_key"] = "monitor.engineUnavailable"
+                entry["hint_params"] = {"engine": engine_name}
 
         else:
             entry["status"] = "available"
             if not _ssh_cmd(ssh, "which top 2>/dev/null"):
                 entry["status"] = "unavailable"
-                entry["hint"] = "SSH 连接正常但缺少基础命令"
+                entry["hint"] = "SSH connection works but basic commands are missing."
+                entry["hint_key"] = "monitor.basicCmdMissing"
 
     except (TimeoutError, ConnectionRefusedError, OSError) as e:
         logger.warning("Server %s:%s unreachable: %s", srv.get("host"), srv.get("port"), e)
         entry["status"] = "error"
-        entry["error"] = "服务器不可达，请检查地址/端口/网络"
+        entry["error"] = "Server unreachable. Check the address, port and network."
+        entry["error_key"] = "errors.server_unreachable"
     except paramiko.AuthenticationException:
         logger.warning("Server %s auth failed", srv.get("host"))
         entry["status"] = "error"
-        entry["error"] = "认证失败，请检查用户名/密码/密钥"
+        entry["error"] = "Authentication failed. Check the username, password or SSH key."
+        entry["error_key"] = "errors.ssh_auth_failed"
     except paramiko.SSHException as e:
         logger.warning("Server %s SSH error: %s", srv.get("host"), e)
         entry["status"] = "error"
-        entry["error"] = "SSH 协议错误，请检查服务端配置"
+        entry["error"] = "SSH protocol error. Check the server configuration."
+        entry["error_key"] = "errors.ssh_protocol_error"
     except Exception as e:
         logger.error("Server monitor failed", exc_info=e)
         entry["status"] = "error"
-        entry["error"] = "服务器连接失败，请联系管理员"
+        entry["error"] = "Server connection failed. Please contact the administrator."
+        entry["error_key"] = "errors.server_connect_failed_admin"
     finally:
         if ssh:
             ssh.close()
@@ -195,7 +203,7 @@ def get_nodes(
 ):
     """获取 K8S 集群 Node 资源占用"""
     if not settings.monitoring_enabled:
-        raise ValidationError("监控功能未启用", error_key="errors.monitoring_disabled")
+        raise ValidationError("Monitoring is disabled", error_key="errors.monitoring_disabled")
 
     cache_key = f"nodes:{server_id}"
     cached = _cache_get(cache_key)
@@ -205,7 +213,7 @@ def get_nodes(
     with db.conn() as conn:
         srv = conn.execute("SELECT * FROM cd_servers WHERE id=?", (server_id,)).fetchone()
     if not srv:
-        raise NotFoundError("服务器不存在", error_key="errors.server_not_found")
+        raise NotFoundError("Server not found", error_key="errors.server_not_found")
 
     ssh = None
     try:
@@ -245,12 +253,13 @@ def get_nodes(
             "nodes": nodes,
             "hint": ""
             if nodes
-            else "集群未安装 metrics-server，请运行: kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml",
+            else "metrics-server is not installed in the cluster. Run: kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml",
+            "hint_key": "" if nodes else "monitor.metricsInstallHint",
         }
         _cache_set(cache_key, resp)
         return resp
     except Exception as e:
-        raise ServiceUnavailableError(f"SSH 连接失败: {e}", error_key="errors.ssh_connect_failed") from e
+        raise ServiceUnavailableError(f"SSH connection failed: {e}", error_key="errors.ssh_connect_failed") from e
     finally:
         if ssh:
             ssh.close()
@@ -265,7 +274,7 @@ def get_pods(
 ):
     """获取 K8S 集群 Pod 资源占用"""
     if not settings.monitoring_enabled:
-        raise ValidationError("监控功能未启用", error_key="errors.monitoring_disabled")
+        raise ValidationError("Monitoring is disabled", error_key="errors.monitoring_disabled")
 
     cache_key = f"pods:{server_id}:{namespace}"
     cached = _cache_get(cache_key)
@@ -275,7 +284,7 @@ def get_pods(
     with db.conn() as conn:
         srv = conn.execute("SELECT * FROM cd_servers WHERE id=?", (server_id,)).fetchone()
     if not srv:
-        raise NotFoundError("服务器不存在", error_key="errors.server_not_found")
+        raise NotFoundError("Server not found", error_key="errors.server_not_found")
 
     ssh = None
     try:
@@ -335,12 +344,13 @@ def get_pods(
             "has_metrics": bool(pods),
             "namespaces": namespaces,
             "pods": pods,
-            "hint": "" if pods else "集群未安装 metrics-server",
+            "hint": "" if pods else "metrics-server is not installed in the cluster.",
+            "hint_key": "" if pods else "monitor.metricsMissing",
         }
         _cache_set(cache_key, resp)
         return resp
     except Exception as e:
-        raise ServiceUnavailableError(f"SSH 连接失败: {e}", error_key="errors.ssh_connect_failed") from e
+        raise ServiceUnavailableError(f"SSH connection failed: {e}", error_key="errors.ssh_connect_failed") from e
     finally:
         if ssh:
             ssh.close()
@@ -356,7 +366,7 @@ def get_pod_detail(
 ):
     """获取单个 K8S Pod 详情"""
     if not settings.monitoring_enabled:
-        raise ValidationError("监控功能未启用", error_key="errors.monitoring_disabled")
+        raise ValidationError("Monitoring is disabled", error_key="errors.monitoring_disabled")
 
     cache_key = f"pod_detail:{server_id}:{namespace}:{name}"
     cached = _cache_get(cache_key)
@@ -366,7 +376,7 @@ def get_pod_detail(
     with db.conn() as conn:
         srv = conn.execute("SELECT * FROM cd_servers WHERE id=?", (server_id,)).fetchone()
     if not srv:
-        raise NotFoundError("服务器不存在", error_key="errors.server_not_found")
+        raise NotFoundError("Server not found", error_key="errors.server_not_found")
 
     ssh = None
     try:
@@ -381,7 +391,7 @@ def get_pod_detail(
         _cache_set(cache_key, resp)
         return resp
     except Exception as e:
-        raise ServiceUnavailableError(f"SSH 连接失败: {e}", error_key="errors.ssh_connect_failed") from e
+        raise ServiceUnavailableError(f"SSH connection failed: {e}", error_key="errors.ssh_connect_failed") from e
     finally:
         if ssh:
             ssh.close()
@@ -398,7 +408,7 @@ def get_docker_containers(
 ):
     """获取 Docker/Podman 服务器容器资源占用(仅容器,系统资源走 /system)"""
     if not settings.monitoring_enabled:
-        raise ValidationError("监控功能未启用", error_key="errors.monitoring_disabled")
+        raise ValidationError("Monitoring is disabled", error_key="errors.monitoring_disabled")
 
     cache_key = f"docker:{server_id}"
     cached = _cache_get(cache_key)
@@ -408,7 +418,7 @@ def get_docker_containers(
     with db.conn() as conn:
         srv = conn.execute("SELECT * FROM cd_servers WHERE id=?", (server_id,)).fetchone()
     if not srv:
-        raise NotFoundError("服务器不存在", error_key="errors.server_not_found")
+        raise NotFoundError("Server not found", error_key="errors.server_not_found")
 
     ssh = None
     try:
@@ -445,7 +455,7 @@ def get_docker_containers(
         _cache_set(cache_key, resp)
         return resp
     except Exception as e:
-        raise ServiceUnavailableError(f"SSH 连接失败: {e}", error_key="errors.ssh_connect_failed") from e
+        raise ServiceUnavailableError(f"SSH connection failed: {e}", error_key="errors.ssh_connect_failed") from e
     finally:
         if ssh:
             ssh.close()
@@ -462,7 +472,7 @@ def get_system_info(
 ):
     """获取服务器系统资源:CPU,内存,磁盘,负载,进程 Top5"""
     if not settings.monitoring_enabled:
-        raise ValidationError("监控功能未启用", error_key="errors.monitoring_disabled")
+        raise ValidationError("Monitoring is disabled", error_key="errors.monitoring_disabled")
 
     cache_key = f"system:{server_id}"
     cached = _cache_get(cache_key)
@@ -472,7 +482,7 @@ def get_system_info(
     with db.conn() as conn:
         srv = conn.execute("SELECT * FROM cd_servers WHERE id=?", (server_id,)).fetchone()
     if not srv:
-        raise NotFoundError("服务器不存在", error_key="errors.server_not_found")
+        raise NotFoundError("Server not found", error_key="errors.server_not_found")
 
     ssh = None
     try:
@@ -506,7 +516,7 @@ def get_system_info(
         _cache_set(cache_key, resp)
         return resp
     except Exception as e:
-        raise ServiceUnavailableError(f"SSH 连接失败: {e}", error_key="errors.ssh_connect_failed") from e
+        raise ServiceUnavailableError(f"SSH connection failed: {e}", error_key="errors.ssh_connect_failed") from e
     finally:
         if ssh:
             ssh.close()

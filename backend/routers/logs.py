@@ -46,7 +46,7 @@ def integration_deploy_logs(
 
     for name, value in (("date_from", date_from), ("date_to", date_to)):
         if value and not _DATE_RE.match(value):
-            raise ValidationError(f"{name} 格式须为 YYYY-MM-DD")
+            raise ValidationError(f"{name} must be in YYYY-MM-DD format")
 
     page = max(page, 1)
     per_page = max(min(per_page, 100), 1)

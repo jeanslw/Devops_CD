@@ -109,6 +109,7 @@
 - **`auto`**：CD 首次连库自动建表（MySQL 用内置 `_MYSQL_TABLE_DDL`、SQLite 用 `_ensure_cd_tables`）并补齐既有表的缺失列；表没建全时闸门 503，提示「重启 CD 自愈」。
 - **`manual`**：CD 零 DDL（连 ALTER 都不发）；MySQL 由管理员导入 `database/init_mysql.sql`，SQLite 由运维补建（或请 CI 改回自动迁移模式后重新启用）。
 - **提示按 `provision` 说实话**：`cd_deploy_hint(driver, provision)` 与 `cd_not_enabled_hint()` 是唯一出口（见 `backend/database.py`），避免把运维指向错误的动作；其中未启用的**用户可见提示只有一句话**（`errors.cd_not_enabled` 的 i18n 文案 —— 登录页提示框与 toast 同源：`error_key` → i18n，都不拼长文案、都随语言切换），动作细节随响应体 `detail.hint` 与启动日志下发。
+- **文案语言**：界面文案与接口响应文案通过 i18n 键解析（`error_key`、`message_key`、`detail_key`、`hint_key`）；服务端日志、命令输出与调试输出统一使用英文。
 
 - **契约不可达 / 数据库不可用 ≠ 未启用 / 未部署**：契约端点问不到 → `ContractUnavailableError` → 503 `errors.ci_contract_unreachable`（`reason` 随 `error_params` 下发；排查 Glue / `CI_API_URL` / CI API token）；连不上、建不了表（库文件只读/磁盘满/被占用）、取不到连接 → `DatabaseUnavailableError` → 503 `errors.db_unavailable`（`driver` / `reason` 随 `error_params` 下发；排查连接、配置、权限、磁盘）；只有「没启用」才是 `errors.cd_not_enabled`（去点开关）、「清单没建全」才是 `errors.cd_not_deployed`（去补表）。同为 503，但 error_key 不同、提示的动作不同 —— 混用会把运维指向错误方向。
 

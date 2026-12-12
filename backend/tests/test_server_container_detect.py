@@ -151,7 +151,8 @@ class TestDetectContainerEndpoint(unittest.TestCase):
             response,
             {
                 "success": True,
-                "message": "探测完成",
+                "message": "Detection complete.",
+                "message_key": "servers.detectDone",
                 "data": {"engines": ["docker"], "recommended": "docker"},
             },
         )
@@ -161,12 +162,20 @@ class TestDetectContainerEndpoint(unittest.TestCase):
         with patch("backend.deployers.base.ssh_connect", return_value=ssh):
             response = detect_server_container(self._req(), db=MagicMock(), _user={})
         self.assertEqual(response["data"], {"engines": ["docker", "podman"], "recommended": ""})
-        self.assertEqual(response["message"], "探测完成，请手动选择容器类型")
+        self.assertEqual(response["message"], "Detection complete. Please select the container type manually.")
+        self.assertEqual(response["message_key"], "servers.detectDoneManual")
 
     def test_unreachable_returns_failure(self):
         with patch("backend.deployers.base.ssh_connect", side_effect=ConnectionRefusedError()):
             response = detect_server_container(self._req(), db=MagicMock(), _user={})
-        self.assertEqual(response, {"success": False, "message": "服务器不可达，请检查地址/端口/网络"})
+        self.assertEqual(
+            response,
+            {
+                "success": False,
+                "message": "Server unreachable. Check the address, port and network.",
+                "message_key": "errors.server_unreachable",
+            },
+        )
 
 
 if __name__ == "__main__":

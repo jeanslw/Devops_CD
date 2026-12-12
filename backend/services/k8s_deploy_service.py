@@ -69,7 +69,7 @@ def _resolve_cluster(db, req) -> tuple[str, int, str, str, str]:
         with db.conn() as conn:
             srv = conn.execute("SELECT * FROM cd_servers WHERE id=?", (req.cluster_id,)).fetchone()
         if not srv:
-            raise NotFoundError("集群不存在", error_key="errors.cluster_not_found")
+            raise NotFoundError("Cluster not found", error_key="errors.cluster_not_found")
         host = str(srv["host"])
         port = int(srv["port"])
         user = str(srv["user"])
@@ -78,11 +78,13 @@ def _resolve_cluster(db, req) -> tuple[str, int, str, str, str]:
             ssh_key = decrypt_strict(srv["ssh_key"] or "")
         except DecryptError as e:
             raise AppException(
-                f"集群「{srv['name']}」凭据解密失败，请检查口令/私钥是否完好，及 SECRET_KEY 是否与加密时一致：{e}",
+                f"Failed to decrypt credentials for cluster '{srv['name']}': check the password/key and SECRET_KEY: {e}",
                 status_code=500,
+                error_key=getattr(e, "error_key", "errors.decrypt_failed"),
+                error_params=getattr(e, "error_params", None),
             ) from e
         return host, port, user, pwd, ssh_key
-    raise ValidationError("请选择目标集群", error_key="errors.select_cluster")
+    raise ValidationError("Please select a target cluster", error_key="errors.select_cluster")
 
 
 def _resolve_image(db, req):
@@ -91,7 +93,7 @@ def _resolve_image(db, req):
     harbor_repo = svc.resolve_harbor_repo(req.project)
     if not harbor_repo:
         raise ValidationError(
-            f"项目 '{req.project}' 未配置 registry_repository",
+            f"Project '{req.project}' has no registry_repository configured",
             error_key="errors.no_harbor_repo",
             error_params={"project": req.project},
         )
@@ -105,13 +107,14 @@ def _resolve_image(db, req):
     if use_digest:
         if req.cd_type != "kubectl":
             raise ValidationError(
-                "digest 固定当前仅支持 kubectl 模式；Helm/Argo/Flux 的镜像参数约定不同",
-                error_key="errors.deploy_validation",
+                "Digest pinning currently supports kubectl mode only; Helm/Argo/Flux use different image parameters",
+                error_key="errors.digest_mode_unsupported",
             )
         if not digest:
             raise ValidationError(
-                f"未能解析 tag '{req.tag}' 的 digest（仓库未同步或不可达），无法按 digest 部署",
-                error_key="errors.deploy_validation",
+                f"Could not resolve the digest for tag '{req.tag}' (registry not synced or unreachable); cannot deploy by digest",
+                error_key="errors.digest_unresolved",
+                error_params={"tag": req.tag},
             )
         image = f"{registry}/{harbor_repo}@{digest}"
     else:
@@ -152,39 +155,41 @@ def _deploy_k8s_core(
         if mode not in ("apply", "setimage"):
             mode = "apply" if req.path else "setimage"
         if mode == "setimage" and not (req.container or "").strip():
-            raise ValidationError("set image 模式需要指定容器名", error_key="errors.deploy_validation")
+            raise ValidationError(
+                "set image mode requires a container name", error_key="errors.setimage_container_required"
+            )
         if mode == "apply" and not req.path:
-            raise ValidationError("YAML apply 模式需要填写 YAML 路径或 URL", error_key="errors.deploy_validation")
+            raise ValidationError("YAML apply mode requires a YAML path or URL", error_key="errors.yaml_path_required")
         if mode == "apply" and getattr(req, "use_digest", False):
             raise ValidationError(
-                "digest 固定仅支持 set image 模式；YAML apply 的镜像占位符无法携带 digest",
-                error_key="errors.deploy_validation",
+                "Digest pinning supports set image mode only; YAML apply image placeholders cannot carry a digest",
+                error_key="errors.digest_apply_unsupported",
             )
 
     # ── Flux 参数校验:资源名必填,不再按镜像名扫描猜测目标 ──
     if req.cd_type == "fluxcd" and not rollback:
         if not (req.target_app or "").strip():
             raise ValidationError(
-                "Flux 部署需要填写资源名（HelmRelease / Kustomization 的 metadata.name）",
-                error_key="errors.deploy_validation",
+                "Flux deployment requires a resource name (HelmRelease / Kustomization metadata.name)",
+                error_key="errors.flux_resource_required",
             )
         if (req.flux_kind or "").strip().lower() not in ("", "helmrelease", "kustomization"):
             raise ValidationError(
-                "Flux 资源类型仅支持 helmrelease 或 kustomization",
-                error_key="errors.deploy_validation",
+                "Flux resource kind must be helmrelease or kustomization",
+                error_key="errors.flux_kind_invalid",
             )
 
     # ── 并发锁:同一项目同时只允许一个进行中部署 ──
     running = find_running_deploy(db, project_key)
     if running:
         raise ValidationError(
-            f"项目 '{project_key}' 已有部署进行中 (deploy #{running['deploy_id']})，请等待完成或取消后再试",
+            f"Project '{project_key}' already has a deployment in progress (deploy #{running['deploy_id']}); wait or cancel it first",
             error_key="errors.deploy_busy",
         )
 
     deployer = deployer_registry.create(f"k8s/{req.cd_type}")
     if deployer is None:
-        raise ValidationError(f"不支持的 CD 类型: {req.cd_type}", error_key="errors.unsupported_cd_type")
+        raise ValidationError(f"Unsupported CD type: {req.cd_type}", error_key="errors.unsupported_cd_type")
 
     deploy_type = f"k8s/{req.cd_type}"
     # 参数快照(含 deploy_type 路由判别),供回滚重放

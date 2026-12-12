@@ -80,16 +80,20 @@ def create_webhook(
                 "INSERT INTO cd_webhooks (name, token, bot_id, enabled) VALUES (?,?,?,?)",
                 (req.name, encrypted_token, req.bot_id, 1),
             )
-            return ok(data={"token": token}, message=f"Webhook '{req.name}' 已创建")
+            return ok(
+                data={"token": token},
+                message=f"Webhook '{req.name}' created",
+                message_key="webhooks.created",
+            )
         except (pymysql.err.IntegrityError, sqlite3.IntegrityError) as e:
             raise ConflictError(
-                f"Webhook '{req.name}' 已存在",
+                f"Webhook '{req.name}' already exists",
                 error_key="errors.webhook_already_exists",
                 error_params={"name": req.name},
             ) from e
         except Exception as e:
             raise DatabaseError(
-                f"创建 Webhook 失败: {e}",
+                f"Failed to create webhook: {e}",
                 error_key="errors.webhook_create_failed",
             ) from e
 
@@ -104,7 +108,7 @@ def delete_webhook(
     with db.conn() as conn:
         conn.execute("DELETE FROM cd_webhook_events WHERE webhook_id=?", (wid,))
         conn.execute("DELETE FROM cd_webhooks WHERE id=?", (wid,))
-        return ok(message="Webhook 已删除")
+        return ok(message="Webhook deleted", message_key="webhooks.deleted")
 
 
 @router.patch("/{wid}")
@@ -122,11 +126,11 @@ def update_webhook(
                 (req.name, req.bot_id, wid),
             )
             if result.rowcount == 0:
-                raise NotFoundError("Webhook 不存在", error_key="errors.webhook_not_found")
-            return ok(message="Webhook 已更新")
+                raise NotFoundError("Webhook not found", error_key="errors.webhook_not_found")
+            return ok(message="Webhook updated", message_key="webhooks.updated")
         except (pymysql.err.IntegrityError, sqlite3.IntegrityError) as e:
             raise ConflictError(
-                f"Webhook '{req.name}' 已存在",
+                f"Webhook '{req.name}' already exists",
                 error_key="errors.webhook_already_exists",
                 error_params={"name": req.name},
             ) from e
@@ -142,7 +146,7 @@ def toggle_webhook(
     with db.conn() as conn:
         row = conn.execute("SELECT enabled FROM cd_webhooks WHERE id=?", (wid,)).fetchone()
         if not row:
-            raise NotFoundError("Webhook 不存在", error_key="errors.webhook_not_found")
+            raise NotFoundError("Webhook not found", error_key="errors.webhook_not_found")
         new_val = 0 if row["enabled"] else 1
         conn.execute("UPDATE cd_webhooks SET enabled=? WHERE id=?", (new_val, wid))
         return ok(data={"enabled": new_val})
@@ -189,7 +193,7 @@ def delete_event(
     """删除单条事件记录"""
     with db.conn() as conn:
         conn.execute("DELETE FROM cd_webhook_events WHERE id=?", (eid,))
-        return ok(message="事件已删除")
+        return ok(message="Event deleted", message_key="webhooks.eventDeleted")
 
 
 @router.post("/events/{eid}/forward")
@@ -203,11 +207,11 @@ def forward_event(
     with db.conn() as conn:
         event = conn.execute("SELECT payload FROM cd_webhook_events WHERE id=?", (eid,)).fetchone()
         if not event:
-            raise NotFoundError("事件不存在", error_key="errors.webhook_event_not_found")
+            raise NotFoundError("Event not found", error_key="errors.webhook_event_not_found")
 
         bot = conn.execute("SELECT * FROM cd_bots WHERE id=?", (req.bot_id,)).fetchone()
         if not bot:
-            raise NotFoundError("Bot 不存在", error_key="errors.bot_not_found")
+            raise NotFoundError("Bot not found", error_key="errors.bot_not_found")
 
         payload = event["payload"]
         bot_row = dict(bot)
@@ -221,7 +225,7 @@ def forward_event(
     success = send_webhook(bot_row["webhook_url"], msg, bot_row.get("type", ""))
     if not success:
         raise DatabaseError(
-            "转发失败，请检查 Bot Webhook URL",
+            "Forward failed. Check the Bot Webhook URL",
             error_key="errors.webhook_forward_failed",
         )
 
@@ -230,7 +234,7 @@ def forward_event(
             "UPDATE cd_webhook_events SET forwarded=1, forwarded_at=? WHERE id=?",
             (datetime.now(timezone.utc), eid),
         )
-    return ok(message="已转发到 Bot")
+    return ok(message="Forwarded to Bot", message_key="webhooks.forwardedMsg")
 
 
 def _find_enabled_webhook(db: Database, token: str):
@@ -244,7 +248,7 @@ def _store_and_forward_event(db: Database, webhook_id: int, payload_str: str) ->
     with db.conn() as conn:
         row = conn.execute("SELECT enabled, bot_id FROM cd_webhooks WHERE id=?", (webhook_id,)).fetchone()
         if not row or not row["enabled"]:
-            raise NotFoundError("Webhook 不存在或已禁用", error_key="errors.webhook_not_found")
+            raise NotFoundError("Webhook not found or disabled", error_key="errors.webhook_not_found")
         bot_id = row["bot_id"]
         cur = conn.execute(
             "INSERT INTO cd_webhook_events (webhook_id, payload) VALUES (?,?)",
@@ -283,7 +287,7 @@ async def receive_webhook(
     await asyncio.to_thread(cd_deploy_gate, db)
     wh = await asyncio.to_thread(_find_enabled_webhook, db, token)
     if not wh:
-        raise NotFoundError("Webhook 不存在或已禁用", error_key="errors.webhook_not_found")
+        raise NotFoundError("Webhook not found or disabled", error_key="errors.webhook_not_found")
     webhook_id = wh["id"]
 
     content_length = request.headers.get("content-length", "")
@@ -293,14 +297,14 @@ async def receive_webhook(
         except ValueError:
             declared = 0
         if declared > _MAX_BODY_BYTES:
-            raise ValidationError("Webhook payload 过大", error_key="errors.webhook_payload_too_large")
+            raise ValidationError("Webhook payload exceeds 1 MiB", error_key="errors.webhook_payload_too_large")
 
     chunks = []
     total = 0
     async for chunk in request.stream():
         total += len(chunk)
         if total > _MAX_BODY_BYTES:
-            raise ValidationError("Webhook payload 过大", error_key="errors.webhook_payload_too_large")
+            raise ValidationError("Webhook payload exceeds 1 MiB", error_key="errors.webhook_payload_too_large")
         chunks.append(chunk)
     body = b"".join(chunks)
     payload_str = body.decode("utf-8", errors="replace") if body else "{}"

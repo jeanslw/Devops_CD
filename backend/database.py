@@ -119,7 +119,10 @@ def _warn_contract_unreachable(reason: str) -> None:
         if now - _contract_last_warn < _CONTRACT_WARN_INTERVAL:
             return
         _contract_last_warn = now
-    logger.warning("集成服务契约端点不可用，本次请求按「契约不可达」处理（503 fail-closed）：%s", reason)
+    logger.warning(
+        "Integration service contract endpoint unavailable; treating this request as unreachable (503 fail-closed): %s",
+        reason,
+    )
 
 
 def _mark_contract_http_down() -> None:
@@ -158,23 +161,25 @@ def _fetch_contract_http(service: str = CD_SERVICE_NAME) -> CdIntegrationState:
     """
     if not settings.ci_api_url or not settings.ci_api_token:
         raise ContractUnavailableError(
-            "未配置 CI_API_URL / CI_API_TOKEN，无法读取集成服务契约（CD 只经契约端点读启用状态）",
+            "CI_API_URL / CI_API_TOKEN are not configured; cannot read the integration service contract (CD reads enablement only via the contract endpoint)",
         )
     if _contract_now() < _contract_http_down_until:
-        raise ContractUnavailableError("集成服务契约端点暂不可用（不可用窗口内快速失败）")
+        raise ContractUnavailableError(
+            "Integration service contract endpoint temporarily unavailable (fast-fail within the downtime window)"
+        )
     try:
         raw = get_ci_client().get_service_contract(service)
     except CiClientError as e:
         _mark_contract_http_down()
         _warn_contract_unreachable(f"HTTP {e.status_code or 'n/a'}: {e}")
-        raise ContractUnavailableError(f"契约端点请求失败：{e}") from e
+        raise ContractUnavailableError(f"Contract endpoint request failed: {e}") from e
     except Exception as e:  # noqa: BLE001
         _mark_contract_http_down()
         _warn_contract_unreachable(f"{type(e).__name__}: {e}")
-        raise ContractUnavailableError(f"契约端点请求失败：{type(e).__name__}: {e}") from e
+        raise ContractUnavailableError(f"Contract endpoint request failed: {type(e).__name__}: {e}") from e
     if not isinstance(raw, dict) or "enabled" not in raw:
-        _warn_contract_unreachable(f"响应形状不符：{str(raw)[:120]}")
-        raise ContractUnavailableError("契约端点响应形状不符（缺 enabled 字段）")
+        _warn_contract_unreachable(f"Unexpected response shape: {str(raw)[:120]}")
+        raise ContractUnavailableError("Contract endpoint response has an unexpected shape (missing enabled field)")
     enabled, provision = _normalize_contract(raw.get("enabled"), raw.get("provision"))
     return CdIntegrationState(
         enabled,
@@ -426,25 +431,24 @@ def cd_deploy_hint(driver: str, provision: str = "") -> str:
     if provision == PROVISION_MANUAL:
         if driver == "sqlite":
             return (
-                "当前为 manual（CI 手动建库模式）：CD 不会自动建表，SQLite 单机库请由运维补建这些表，"
-                "或在 Devops-Glue 侧改回自动迁移模式后重新启用 CD"
+                "Manual mode (CI-managed schema): CD does not create tables automatically. "
+                "Create these tables in the local SQLite database, or switch Devops-Glue back to "
+                "automatic migration mode and re-enable CD"
             )
-        return (
-            "当前为 manual（CI 手动建库模式）：CD 不会自动建表，请管理员执行 database/init_mysql.sql 建全清单中的 CD 表"
-        )
+        return "Manual mode (CI-managed schema): CD does not create tables automatically. Ask an administrator to run database/init_mysql.sql to create the missing CD tables"
     if provision == PROVISION_AUTO:
-        return "当前为 auto（CI 自动迁移模式）：CD 会自动建全这些表，重启 CD 服务即可"
+        return "Auto mode (CI-managed migration): CD creates the missing tables automatically; restart the CD service"
     if driver == "sqlite":
-        return "SQLite 模式：CD 表随库自动创建，重启服务即可补齐（或删除该 .db 文件重新生成）"
-    return "MySQL 模式：请管理员执行 database/init_mysql.sql 建全清单中的 CD 表"
+        return "SQLite mode: CD tables are created with the database; restart the service (or delete the .db file to regenerate it)"
+    return "MySQL mode: ask an administrator to run database/init_mysql.sql to create the missing CD tables"
 
 
 def cd_not_enabled_hint() -> str:
     """未启用时的动作提示:启用动作只在 Devops-Glue 后台完成,CD 不提供自开通入口."""
     return (
-        "请到 Devops-Glue 后台「API集成服务 → 启用」开启 Devops-CD"
-        "（启用动作由 CI 写集成服务契约并按 DB_AUTO_MIGRATE 决定 provision：CD 无需改配置、无需重启，"
-        "契约读有缓存窗口，若仍提示未启用请稍候数秒）"
+        "Enable Devops-CD in the Devops-Glue console under API Integration Services. "
+        "CI writes the integration contract and DB_AUTO_MIGRATE decides provision; CD needs no config change or restart. "
+        "Contract reads are cached, so wait a few seconds if it still reports as disabled"
     )
 
 
@@ -556,7 +560,7 @@ class Database:
     def __init__(self, db_path: str = ""):
         self._driver = settings.db_driver
         if self._driver not in self.DRIVERS:
-            raise RuntimeError(f"DB_DRIVER 必须设为 sqlite 或 mysql，当前: {self._driver or '未设置'}")
+            raise RuntimeError(f"DB_DRIVER must be sqlite or mysql, got: {self._driver or 'not set'}")
         self._path = Path(db_path or settings.db_path)
 
     def _init_pool(self):
@@ -585,7 +589,7 @@ class Database:
                         init_command="SET time_zone='+00:00'",
                     )
         except ImportError as e:
-            raise RuntimeError("MySQL 模式需要安装 dbutils: pip install dbutils") from e
+            raise RuntimeError("MySQL mode requires dbutils: pip install dbutils") from e
 
     def probe(self) -> bool:
         """仅探测数据库连接是否可达(不触发契约闸门 / 建表),供公开探活(/api/status)用."""
@@ -654,18 +658,18 @@ class Database:
             self._init_pool()
             pool = Database._pool
             if pool is None:
-                raise DatabaseUnavailableError("MySQL 连接池初始化失败", "mysql")
+                raise DatabaseUnavailableError("MySQL connection pool initialization failed", "mysql")
             try:
                 raw = pool.connection()
             except Exception as e:
-                raise DatabaseUnavailableError(f"MySQL 取连接失败：{e}", "mysql", str(e)) from e
+                raise DatabaseUnavailableError(f"Failed to get a MySQL connection: {e}", "mysql", str(e)) from e
             wrapper = _MysqlWrapper(raw)
         else:
             try:
                 raw = self._connect_sqlite()
             except sqlite3.Error as e:
                 raise DatabaseUnavailableError(
-                    f"SQLite 打开数据库文件失败（{self._path}）：{e}", "sqlite", str(e)
+                    f"Failed to open the SQLite database file ({self._path}): {e}", "sqlite", str(e)
                 ) from e
             wrapper = _SqliteWrapper(raw)
 
@@ -681,7 +685,9 @@ class Database:
                     Database._tables_ensured = True
             except sqlite3.Error as e:
                 wrapper.close()
-                raise DatabaseUnavailableError(f"自动建表失败（{self._driver}）：{e}", self._driver, str(e)) from e
+                raise DatabaseUnavailableError(
+                    f"Automatic table creation failed ({self._driver}): {e}", self._driver, str(e)
+                ) from e
             except Exception:
                 wrapper.close()
                 raise
@@ -739,9 +745,9 @@ class Database:
         missing = [t for t in CD_REQUIRED_TABLES if t not in existing]
         if missing:
             raise RuntimeError(
-                "MySQL 自动建表 DDL 与 CD_REQUIRED_TABLES 清单不一致，缺少："
-                + "、".join(missing)
-                + "。新增/删除 CD 表时须同步 backend/database.py::_MYSQL_TABLE_DDL 与 database/init_mysql.sql"
+                "MySQL auto-create DDL does not match the CD_REQUIRED_TABLES list; missing: "
+                + ", ".join(missing)
+                + ". Update backend/database.py::_MYSQL_TABLE_DDL and database/init_mysql.sql when adding or removing CD tables"
             )
 
     def _deduplicate_registry_artifacts(self, conn):
@@ -808,16 +814,16 @@ class Database:
             ("cd_deploy_logs", "lock_key"),
         ).fetchone()
         if not row:
-            raise RuntimeError("MySQL 自动建表缺少关键列：cd_deploy_logs.lock_key")
+            raise RuntimeError("MySQL auto-create is missing a required column: cd_deploy_logs.lock_key")
         rows = conn.execute(
             "SELECT non_unique FROM information_schema.statistics "
             "WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?",
             ("cd_deploy_logs", "idx_cdl_lock_key"),
         ).fetchall()
         if not rows:
-            raise RuntimeError("MySQL 自动建表缺少关键索引：idx_cdl_lock_key")
+            raise RuntimeError("MySQL auto-create is missing a required index: idx_cdl_lock_key")
         if any(int(_first_col_value(r) or -1) != 0 for r in rows):
-            raise RuntimeError("MySQL 自动建表索引 idx_cdl_lock_key 不是唯一索引")
+            raise RuntimeError("MySQL auto-create index idx_cdl_lock_key is not unique")
 
     # ── SQLite 自动建表(仅 auto 模式)──
 
@@ -1081,9 +1087,9 @@ class Database:
         missing = [t for t in CD_REQUIRED_TABLES if t not in existing]
         if missing:
             raise RuntimeError(
-                "SQLite 建表逻辑与 CD_REQUIRED_TABLES 清单不一致，缺少："
-                + "、".join(missing)
-                + "。新增/删除 CD 表时须同步 backend/database.py::_ensure_cd_tables 与 database/init_mysql.sql"
+                "SQLite table creation does not match the CD_REQUIRED_TABLES list; missing: "
+                + ", ".join(missing)
+                + ". Update backend/database.py::_ensure_cd_tables and database/init_mysql.sql when adding or removing CD tables"
             )
 
     # ── 索引(SQLite / MySQL 共用)──

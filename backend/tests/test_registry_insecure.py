@@ -185,7 +185,7 @@ class TestGuidance(unittest.TestCase):
         self.assertIn("REGISTRY_INSECURE_AUTO=true", text)
 
     def test_reason_is_included(self):
-        self.assertIn("原因 / reason: boom", guidance(REG, reason="boom"))
+        self.assertIn("Reason: boom", guidance(REG, reason="boom"))
 
 
 class TestEnsureInsecureRegistry(unittest.TestCase):
@@ -243,7 +243,7 @@ class TestEnsureInsecureRegistry(unittest.TestCase):
         res = ensure_insecure_registry(ssh, REG, allow_auto=True)
         self.assertFalse(res.ok)
         self.assertFalse(res.auto_fixed)
-        self.assertIn("合法 JSON", res.detail)
+        self.assertIn("valid JSON", res.detail)
         self.assertEqual(_write_cmds(ssh), [])
         self.assertEqual(len(ssh.commands), 1)
 

@@ -86,12 +86,12 @@
             <span :style="{color:'var(--accent)'}">{{ r.server_name }}</span>
             <span style="color:#888;font-size:11px;margin-left:4px">({{ r.host }})</span>
           </div>
-          <div v-if="r.error" style="color:var(--red);font-size:12px">❌ {{ r.error }}</div>
+          <div v-if="r.error || r.error_key" style="color:var(--red);font-size:12px">❌ {{ apiText(r, 'error') }}</div>
           <template v-else>
             <!-- 诊断信息:解析结果为空但有原始输出 -->
             <div v-if="r.diagnostic" style="margin-bottom:8px;padding:10px;background:#fff3cd;border:1px solid #ffc107;border-radius:6px">
               <div style="font-size:13px;font-weight:600;color:#856404;margin-bottom:4px">🔍 {{ $t('customMonitor.diagnosticTitle') }}</div>
-              <div v-if="r.diagnostic.hint" style="font-size:12px;color:#664d03;margin-bottom:6px;line-height:1.5">{{ r.diagnostic.hint }}</div>
+              <div v-if="r.diagnostic.hint || r.diagnostic.hint_key" style="font-size:12px;color:#664d03;margin-bottom:6px;line-height:1.5">{{ apiText(r.diagnostic, 'hint') }}</div>
               <div style="display:flex;gap:24px;font-size:11px;flex-wrap:wrap">
                 <div>
                   <div style="font-weight:600;color:#856404;margin-bottom:2px">{{ $t('customMonitor.availableHeaders') }}</div>
@@ -137,7 +137,7 @@
               <div style="font-size:11px;color:#888;margin-bottom:2px;cursor:pointer" @click="r._rawOpen = !r._rawOpen">
                 {{ $t('customMonitor.rawOutput') }} ▾
               </div>
-              <pre v-if="r._rawOpen" style="margin:0;font-size:11px;padding:6px;background:#111;border-radius:4px;max-height:120px;overflow:auto">{{ r.output || '（空）' }}</pre>
+              <pre v-if="r._rawOpen" style="margin:0;font-size:11px;padding:6px;background:#111;border-radius:4px;max-height:120px;overflow:auto">{{ r.output || $t('customMonitor.emptyOutput') }}</pre>
             </div>
           </template>
         </div>
@@ -154,7 +154,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
-import { useError } from '@/composables/useError'
+import { useError, apiText } from '@/composables/useError'
 import MultiSelect from '@/components/MultiSelect.vue'
 
 const auth = useAuth()

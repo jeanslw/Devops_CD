@@ -198,7 +198,7 @@ class TestContractSourcedRegistry(unittest.TestCase):
         with patch.object(rp, "contract_registry_hints", return_value=("harbor", "")):
             with self.assertRaises(rp.RegistryConfigError) as ctx:
                 rp.registry_base_url()
-        self.assertIn("契约端点", str(ctx.exception))
+        self.assertIn("contract endpoint", str(ctx.exception))
         self.assertIsInstance(ctx.exception, RuntimeError)
 
     def test_base_url_strips_scheme_and_trailing_slash(self):
@@ -320,7 +320,7 @@ class TestRegistryV2Provider(unittest.TestCase):
     def test_list_artifacts_rejects_page_limit_truncation(self):
         """超过页数上限必须失败，不能把截断结果当成完整快照交给同步清理。"""
         self.ci.get_json.return_value = {"items": ["v1"], "total_pages": self.provider.TAGS_MAX_PAGES + 1}
-        with self.assertRaisesRegex(RegistryUnavailableError, "超过同步上限"):
+        with self.assertRaisesRegex(RegistryUnavailableError, "exceed the sync limit"):
             self.provider.list_artifacts("a/b")
         self.assertEqual(self.ci.get_json.call_count, 1)
 
@@ -328,7 +328,7 @@ class TestRegistryV2Provider(unittest.TestCase):
         for value in ("invalid", 0, -1):
             with self.subTest(total_pages=value):
                 self.ci.get_json.return_value = {"items": ["v1"], "total_pages": value}
-                with self.assertRaisesRegex(RegistryUnavailableError, "分页元数据错误"):
+                with self.assertRaisesRegex(RegistryUnavailableError, "pagination metadata"):
                     self.provider.list_artifacts("a/b")
 
     def test_list_artifacts_rejects_invalid_later_page(self):
@@ -336,12 +336,12 @@ class TestRegistryV2Provider(unittest.TestCase):
             {"items": ["v1"], "total_pages": 2},
             {"unexpected": []},
         ]
-        with self.assertRaisesRegex(RegistryUnavailableError, "第 2 页响应格式错误"):
+        with self.assertRaisesRegex(RegistryUnavailableError, "page 2"):
             self.provider.list_artifacts("a/b")
 
     def test_list_artifacts_rejects_invalid_first_page(self):
         self.ci.get_json.return_value = {"unexpected": []}
-        with self.assertRaisesRegex(RegistryUnavailableError, "响应格式错误"):
+        with self.assertRaisesRegex(RegistryUnavailableError, "response format"):
             self.provider.list_artifacts("a/b")
 
     def test_list_artifacts_dict_tags(self):

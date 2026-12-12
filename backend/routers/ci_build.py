@@ -22,7 +22,9 @@ def _client():
         return get_ci_client()
     except CiClientError as e:
         logger.error("CI client unavailable", exc_info=e)
-        raise ServiceUnavailableError("CI 服务不可用，请联系管理员", error_key="errors.ci_service_unavailable") from e
+        raise ServiceUnavailableError(
+            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
+        ) from e
 
 
 # ── 项目列表 ──
@@ -33,7 +35,9 @@ def list_projects(_user: str = Depends(require_perm("cd.build-manage"))):
         return _client().list_projects()
     except CiClientError as e:
         logger.error("CI service unavailable", exc_info=e)
-        raise ServiceUnavailableError("CI 服务不可用，请联系管理员", error_key="errors.ci_service_unavailable") from e
+        raise ServiceUnavailableError(
+            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
+        ) from e
 
 
 @router.get("/projects/{project:path}/builds")
@@ -43,7 +47,9 @@ def get_builds(project: str, _user: str = Depends(require_perm("cd.build-manage"
         return _client().get_builds(project)
     except CiClientError as e:
         logger.error("CI service unavailable", exc_info=e)
-        raise ServiceUnavailableError("CI 服务不可用，请联系管理员", error_key="errors.ci_service_unavailable") from e
+        raise ServiceUnavailableError(
+            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
+        ) from e
     except Exception as e:
         tb = traceback.format_exc()
         print(f"[ci_build get_builds] {tb}", flush=True)
@@ -63,7 +69,7 @@ def trigger_build(project: str, req: BuildTriggerRequest, _user: dict = Depends(
         invalidate_projects_cache()
         return result
     except CiClientError as e:
-        raise ServiceUnavailableError(f"CI 触发失败: {e}", error_key="errors.ci_trigger_failed") from e
+        raise ServiceUnavailableError(f"CI trigger failed: {e}", error_key="errors.ci_trigger_failed") from e
 
 
 # ── 构建日志 ──
@@ -74,7 +80,7 @@ def get_build_log(project: str, id: str, _user: str = Depends(require_perm("cd.b
         log = _client().get_build_log(project, id)
         return PlainTextResponse(log)
     except CiClientError as e:
-        raise ServiceUnavailableError(f"CI 日志获取失败: {e}", error_key="errors.ci_log_failed") from e
+        raise ServiceUnavailableError(f"CI log fetch failed: {e}", error_key="errors.ci_log_failed") from e
 
 
 # ── 流水线日志(Gitea 专属:run id → 全部 job 日志拼接)──
@@ -85,7 +91,7 @@ def get_pipeline_log(project: str, id: str, _user: str = Depends(require_perm("c
         log = _client().get_pipeline_log(project, id)
         return PlainTextResponse(log)
     except CiClientError as e:
-        raise ServiceUnavailableError(f"CI 日志获取失败: {e}", error_key="errors.ci_log_failed") from e
+        raise ServiceUnavailableError(f"CI log fetch failed: {e}", error_key="errors.ci_log_failed") from e
 
 
 # ── 构建变量 ──
@@ -96,7 +102,9 @@ def get_variables(project: str, _user: str = Depends(require_perm("cd.build-mana
         return _client().get_variables(project)
     except CiClientError as e:
         logger.error("CI service unavailable", exc_info=e)
-        raise ServiceUnavailableError("CI 服务不可用，请联系管理员", error_key="errors.ci_service_unavailable") from e
+        raise ServiceUnavailableError(
+            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
+        ) from e
 
 
 # ── 分支列表 ──
@@ -110,7 +118,9 @@ def get_branches(project: str, _user: str = Depends(require_perm("cd.build-manag
         return _client().get_branches(project)
     except CiClientError as e:
         logger.error("CI service unavailable", exc_info=e)
-        raise ServiceUnavailableError("CI 服务不可用，请联系管理员", error_key="errors.ci_service_unavailable") from e
+        raise ServiceUnavailableError(
+            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
+        ) from e
 
 
 # ── ref 候选值(分支 + Tag)──
@@ -125,7 +135,9 @@ def get_refs(project: str, _user: str = Depends(require_perm("cd.build-manage"))
         return _client().get_refs(project)
     except CiClientError as e:
         logger.error("CI service unavailable", exc_info=e)
-        raise ServiceUnavailableError("CI 服务不可用，请联系管理员", error_key="errors.ci_service_unavailable") from e
+        raise ServiceUnavailableError(
+            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
+        ) from e
 
 
 # ── 重试 Pipeline(仅 GitLab CI)──
@@ -137,7 +149,7 @@ def retry_pipeline(project: str, id: str, _user: dict = Depends(require_perm("ci
         invalidate_projects_cache()
         return result
     except CiClientError as e:
-        raise ServiceUnavailableError(f"CI 重试失败: {e}", error_key="errors.ci_retry_failed") from e
+        raise ServiceUnavailableError(f"CI retry failed: {e}", error_key="errors.ci_retry_failed") from e
 
 
 # ── 取消 Pipeline(仅 GitLab CI)──
@@ -149,7 +161,7 @@ def cancel_pipeline(project: str, id: str, _user: dict = Depends(require_perm("c
         invalidate_projects_cache()
         return result
     except CiClientError as e:
-        raise ServiceUnavailableError(f"CI 取消失败: {e}", error_key="errors.ci_cancel_failed") from e
+        raise ServiceUnavailableError(f"CI cancel failed: {e}", error_key="errors.ci_cancel_failed") from e
 
 
 # ── 健康检查 ──
@@ -158,7 +170,11 @@ def ci_health(_user: str = Depends(require_perm("cd.build-manage"))):
     """检查 CI 服务连通性"""
     try:
         _client().list_projects()
-        return {"status": "ok", "message": "CI 服务连接正常"}
+        return {"status": "ok", "message": "CI service connection OK", "message_key": "ci.connectionOk"}
     except CiClientError as e:
         logger.error("CI health check failed", exc_info=e)
-        return {"status": "error", "message": "CI 服务连接失败，请联系管理员"}
+        return {
+            "status": "error",
+            "message": "CI service connection failed. Please contact the administrator.",
+            "message_key": "ci.connectionFailed",
+        }

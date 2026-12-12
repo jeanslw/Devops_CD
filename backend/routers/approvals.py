@@ -114,9 +114,9 @@ def get_approval(
 ):
     approval = svc.get_by_id(db, approval_id)
     if not approval:
-        raise NotFoundError("审批单不存在", error_key="errors.approval_not_found")
+        raise NotFoundError("Approval request not found", error_key="errors.approval_not_found")
     if not _is_manager(user) and (approval.get("requester") or "") != user.get("username", ""):
-        raise NotFoundError("审批单不存在", error_key="errors.approval_not_found")
+        raise NotFoundError("Approval request not found", error_key="errors.approval_not_found")
     return _enrich(db, approval, user)
 
 
@@ -267,15 +267,15 @@ def _validate_rule(project: str, req: ApprovalRuleRequest) -> None:
     """
     project = (project or "").strip()
     if not project:
-        raise ValidationError("project 不能为空", error_key="errors.deploy_validation")
+        raise ValidationError("project cannot be empty", error_key="errors.deploy_validation")
     if len(project) > 255:
-        raise ValidationError("project 过长（最大 255）", error_key="errors.deploy_validation")
+        raise ValidationError("project is too long (max 255)", error_key="errors.deploy_validation")
     envs = [e.strip() for e in (req.require_envs or "").split(",") if e.strip()]
     if len(",".join(envs)) > 255:
-        raise ValidationError("require_envs 过长（最大 255）", error_key="errors.deploy_validation")
+        raise ValidationError("require_envs is too long (max 255)", error_key="errors.deploy_validation")
     approvers = [a.strip() for a in (req.approvers or "").split(",") if a.strip()]
     if len(",".join(approvers)) > 1024:
-        raise ValidationError("approvers 过长（最大 1024）", error_key="errors.deploy_validation")
+        raise ValidationError("approvers is too long (max 1024)", error_key="errors.deploy_validation")
     approver_role = (req.approver_role or "").strip()
     _validate_rule_via_glue(approver_role, approvers)
 
@@ -303,7 +303,7 @@ def _validate_rule_via_glue(approver_role: str, approvers: list[str]) -> None:
             role_names = {r.get("name") for r in roles if isinstance(r, dict)}
             if approver_role not in role_names:
                 raise ValidationError(
-                    f"审批角色 {approver_role} 不存在，请先在 CI 中创建该角色",
+                    f"Approver role {approver_role} does not exist; create it in CI first",
                     error_key="errors.rule_role_not_found",
                 )
     if approvers:
@@ -312,7 +312,9 @@ def _validate_rule_via_glue(approver_role: str, approvers: list[str]) -> None:
             found = {(u.get("username") or "").lower() for u in users if isinstance(u, dict)}
             missing = [a for a in approvers if a.lower() not in found]
             if missing:
-                raise ValidationError(f"审批人不存在: {', '.join(missing)}", error_key="errors.rule_approver_not_found")
+                raise ValidationError(
+                    f"Approver(s) not found: {', '.join(missing)}", error_key="errors.rule_approver_not_found"
+                )
 
 
 @router.put("/approval-rules/{project:path}")
@@ -379,7 +381,9 @@ def list_roles(_user: dict = Depends(require_perm("cd.deploy.approve"))):
     try:
         roles = get_ci_client().list_roles()
     except CiClientError as e:
-        raise ServiceUnavailableError("CI 服务不可用，请联系管理员", error_key="errors.ci_service_unavailable") from e
+        raise ServiceUnavailableError(
+            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
+        ) from e
     return {"items": roles}
 
 
@@ -394,7 +398,7 @@ def rollback_deploy(
 ):
     """回滚项目到上一版成功部署(复用其参数快照重放,过审批闸门)."""
     if not req.project:
-        raise ValidationError("请提供 project", error_key="errors.deploy_validation")
+        raise ValidationError("Please provide project", error_key="errors.deploy_validation")
     return rollback(
         db,
         req.project,
@@ -418,7 +422,7 @@ async def rollback_deploy_stream(
     if not req.project:
 
         async def _err_empty():
-            yield "retry: 3000\ndata: ERROR:请提供 project\n\n"
+            yield "retry: 3000\ndata: ERROR:Please provide project\n\n"
 
         return StreamingResponse(_err_empty(), media_type="text/event-stream")
 

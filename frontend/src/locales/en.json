@@ -159,7 +159,9 @@
     "docker": "Docker",
     "podman": "Podman",
     "k8s": "K8S",
-    "selectTarget": "Select target"
+    "selectTarget": "Select target",
+    "connectionFailed": "CI service connection failed. Please contact the administrator.",
+    "connectionOk": "CI service connection OK"
   },
   "ciBuild": {
     "title": "Build Management",
@@ -199,7 +201,9 @@
     "needParams": "Please fill in all required parameters",
     "dynamicHint": "Dynamic parameter, please enter value manually",
     "retry": "Retry",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "retrySuccess": "✅ Retry triggered",
+    "cancelSuccess": "⏹ Cancelled"
   },
   "servers": {
     "title": "Server List",
@@ -245,7 +249,11 @@
       "user": "User",
       "type": "Type",
       "typePlaceholder": "Select type"
-    }
+    },
+    "connectionSuccess": "Connection successful.",
+    "detectDone": "Detection complete.",
+    "detectDoneManual": "Detection complete. Please select the container type manually.",
+    "hostTrusted": "Host {host}:{port} trusted, fingerprint: SHA256:{fingerprint}{warning}"
   },
   "deploy": {
     "project": "Project",
@@ -297,7 +305,9 @@
     "rollbackOneStepTip": "Native rollback: revert to previous cluster revision, no tag needed",
     "rollbackTip": "Replay = redeploy selected tag; Native rollback = revert to previous revision (FluxCD has no native rollback, replay only)",
     "submitPending": "⏳ Deployment request submitted, awaiting approval",
-    "submitScheduled": "⏰ Scheduled release created, will auto-execute at the set time"
+    "submitScheduled": "⏰ Scheduled release created, will auto-execute at the set time",
+    "scheduledCreatedAt": "Scheduled release created, will auto-execute at {time}",
+    "submitPendingScheduled": "Deployment request submitted for approval, scheduled to auto-execute at {time}"
   },
   "sshDeploy": {
     "title": "SSH Deployment",
@@ -439,7 +449,8 @@
     "flowActive_approved": "Your deployment request is approved and ready to execute",
     "flowActive_deploying": "Your deployment request is being executed",
     "flowView": "View progress",
-    "activeListTitle": "My active approvals for this project ({n})"
+    "activeListTitle": "My active approvals for this project ({n})",
+    "alreadyProcessed": "Request already processed"
   },
   "logs": {
     "title": "Deploy Logs",
@@ -507,7 +518,16 @@
       "low": "{n} Low",
       "noDetail": "Overview only, detailed list not available",
       "noVulnFound": "No vulnerabilities found",
-      "viewInHarbor": "View Details in Harbor →"
+      "viewInHarbor": "View Details in Harbor →",
+      "colVulnId": "Vulnerability ID",
+      "colSeverity": "Severity",
+      "colComponent": "Component",
+      "colCurrentVersion": "Current Version",
+      "colFixedVersion": "Fixed Version",
+      "sevCritical": "Critical",
+      "sevHigh": "High",
+      "sevMedium": "Medium",
+      "sevLow": "Low"
     },
     "typeBadge": "Registry type: {type} (harbor=Harbor, registry=standard registry:2)",
     "typeUnknown": "Type: unknown (not received from the contract)",
@@ -517,12 +537,16 @@
       "hours": "{n}h",
       "disabled": "Scheduled sync disabled",
       "set": "Scheduled sync interval set to {interval}",
-      "fail": "Failed to set interval"
+      "fail": "Failed to set interval",
+      "setMinutes": "Scheduled sync set to every {n} minutes"
     },
     "syncError": "Sync failed: server returned error",
     "syncServerError": "Server returned non-JSON response",
     "syncTriggered": "Scan triggered",
-    "syncTriggerFail": "Trigger failed"
+    "syncTriggerFail": "Trigger failed",
+    "scanLoadFailed": "Failed to load: {msg}",
+    "projectRepoMappingNotFound": "No repository mapping found for this project",
+    "scanTriggeredDetail": "Scan triggered"
   },
   "monitor": {
     "disabled": "Monitoring is not enabled. Set MONITORING_ENABLED=true in config/app.env",
@@ -589,7 +613,8 @@
     "podmanStats": "Podman Stats",
     "podmanUnavailable": "Podman unavailable",
     "seeSystemResources": "See System Resources",
-    "fetchFailed": "Fetch failed"
+    "fetchFailed": "Fetch failed",
+    "clickForDetails": "Click for details"
   },
   "bots": {
     "title": "Notification Mgmt",
@@ -641,7 +666,8 @@
     "testHint": "After CI build success, POST JSON to the following URL:",
     "copyUrl": "Copy URL",
     "viewEvents": "View Events",
-    "back": "Back"
+    "back": "Back",
+    "eventDeleted": "Event deleted"
   },
   "shell": {
     "title": "Web Shell",
@@ -856,7 +882,8 @@
     "customResource": "Custom",
     "min": "min",
     "on": "ON",
-    "off": "OFF"
+    "off": "OFF",
+    "checkTriggered": "Manual alert check triggered"
   },
   "customMonitor": {
     "title": "Custom Resource Monitoring",
@@ -891,7 +918,9 @@
     "updated": "Updated",
     "deleted": "Deleted",
     "confirmDelete": "Confirm delete this custom monitor?",
-    "saveFailed": "Save failed"
+    "saveFailed": "Save failed",
+    "emptyOutput": "(empty)",
+    "commandFailed": "Command execution failed. Please contact the administrator."
   },
   "tagPager": {
     "loading": "Loading...",
@@ -1011,6 +1040,36 @@
     "sso_state_invalid": "This sign-in request is no longer valid (duplicate callback or expired authorization code). Please start again",
     "sso_unavailable": "Single sign-on is temporarily unavailable (cannot reach Devops-Glue, or the login assertion failed to verify). Please retry later; contact your administrator if it persists",
     "sso_upstream_error": "The unified login service returned a server error (an OIDC configuration problem on the Devops-Glue side, e.g. an unusable signing key). Ask an administrator to check the ERROR entries for /oauth/token in the Glue container log and to verify OIDC_RSA_PRIVATE_KEY / OIDC_KEY_FILE",
-    "wrong_deploy_api": "Please use the Kubernetes-specific endpoint /api/deploy-k8s"
+    "wrong_deploy_api": "Please use the Kubernetes-specific endpoint /api/deploy-k8s",
+    "decrypt_failed": "Credential decryption failed: SECRET_KEY was changed or the ciphertext was tampered with",
+    "decrypt_format_invalid": "Credential decryption failed: malformed ciphertext (invalid base64): {detail}",
+    "approval_params_invalid": "Approval execution parameters are corrupted",
+    "deploy_id_or_project_required": "Please provide deploy_id or project",
+    "digest_apply_unsupported": "Digest pinning supports set image mode only; YAML apply image placeholders cannot carry a digest",
+    "digest_mode_unsupported": "Digest pinning is not supported in this deploy mode",
+    "digest_unresolved": "Could not resolve the digest for tag \"{tag}\" (registry not synced or unreachable); cannot deploy by digest",
+    "flux_kind_invalid": "Flux resource kind must be helmrelease or kustomization",
+    "flux_resource_required": "Flux deployment requires a resource name (HelmRelease / Kustomization metadata.name)",
+    "setimage_container_required": "set image mode requires a container name",
+    "wrong_stop_api": "Use the Kubernetes-specific stop endpoint /api/stop-k8s for this deploy type",
+    "yaml_path_required": "YAML apply mode requires a YAML path or URL",
+    "approval_cancel_not_allowed": "Only pending or approved requests can be cancelled",
+    "connection_failed_check": "Connection failed. Check the server configuration.",
+    "detect_failed": "Detection failed. Check the server configuration.",
+    "internal_error": "Internal server error",
+    "server_unreachable": "Server unreachable. Check the address, port and network.",
+    "ssh_auth_failed": "Authentication failed. Check the username, password or SSH key.",
+    "ssh_protocol_error": "SSH protocol error. Check the server configuration.",
+    "tag_not_found": "Tag not found",
+    "connection_check_failed": "Connection failed. Check the host address, port and network reachability.",
+    "hostKeyFetchFailed": "Failed to retrieve the host key. Check the server SSH service.",
+    "knownHostsWriteFailed": "Local known_hosts write failed (permission denied); check ~/.cd_service or project directory permissions",
+    "trustConnectionCheckFailed": " (host key saved, but connection verification failed; check host reachability and configuration)",
+    "trustCredentialCheckFailed": " (host key saved, but credential verification failed; check the username, password or key)",
+    "trustTempKeyWriteFailed": " (local temporary key file write failed; permission denied)",
+    "trustUnreachable": " (host key saved, but connection verification failed; server unreachable)"
+  },
+  "route": {
+    "botCreate": "Create Notification"
   }
 }

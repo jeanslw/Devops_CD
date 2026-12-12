@@ -227,7 +227,7 @@ async function loadData(p = 1) {
     if (auth.handle401(r)) return
     const ct = r.headers.get('content-type') || ''
     if (!ct.includes('application/json')) {
-      console.error('API 返回非 JSON:', await r.text().catch(() => ''))
+      console.error('API returned non-JSON:', await r.text().catch(() => ''))
       return
     }
     const d = await r.json()
@@ -236,7 +236,7 @@ async function loadData(p = 1) {
     total.value = d.total || 0
     totalPages.value = d.total_pages || 1
   } catch (e) {
-    console.error('加载部署记录失败:', e)
+    console.error('Failed to load deploy logs:', e)
   } finally {
     loading.value = false
   }

@@ -45,7 +45,7 @@ def _parse_server_ids(server_ids: str) -> list[int]:
     for part in raw.split(","):
         value = part.strip()
         if not value.isdigit() or int(value) <= 0:
-            raise ValidationError(f"server_ids 无效: {server_ids}", error_key="errors.deploy_validation")
+            raise ValidationError(f"Invalid server_ids: {server_ids}", error_key="errors.deploy_validation")
         server_id = int(value)
         if server_id not in ids:
             ids.append(server_id)
@@ -71,7 +71,7 @@ def resolve_target_servers(db: Database, server_ids: str = "", deploy_type: str 
             ]
             if invalid:
                 raise ValidationError(
-                    f"server_ids 包含不存在或类型不匹配的目标: {','.join(map(str, invalid))}",
+                    f"server_ids contains missing or type-mismatched targets: {','.join(map(str, invalid))}",
                     error_key="errors.deploy_validation",
                 )
             return [by_id[server_id] for server_id in ids]
@@ -118,8 +118,10 @@ class DeployService:
                 ssh_key = decrypt_strict(r["ssh_key"] or "")
             except DecryptError as e:
                 raise AppException(
-                    f"服务器「{r['name']}」凭据解密失败，请检查口令/私钥是否完好，及 SECRET_KEY 是否与加密时一致：{e}",
+                    f"Failed to decrypt credentials for server '{r['name']}': check the password/key and SECRET_KEY: {e}",
                     status_code=500,
+                    error_key=getattr(e, "error_key", "errors.decrypt_failed"),
+                    error_params=getattr(e, "error_params", None),
                 ) from e
             return (
                 r["id"],
@@ -140,7 +142,7 @@ class DeployService:
         if is_batch:
             return ", ".join(f"[{i + 1}/{total}] #{r['server_id']} {r['host']}" for i, r in enumerate(results))
         if not results:
-            return "(无)"
+            return "(none)"
         r = results[0]
         return f"#{r['server_id']} {r['host']}"
 
@@ -185,8 +187,8 @@ class DeployService:
         """批量部署到一台或多台服务器."""
         if deploy_type.startswith("k8s/"):
             raise ValueError(
-                f"部署类型 '{deploy_type}' 不属于 SSH/Compose 路线，"
-                "请使用 DeployService 之外的 K8S 专用流程（routers/k8s_deploy._deploy_k8s_core）"
+                f"Deploy type '{deploy_type}' is not an SSH/Compose route; "
+                "use the Kubernetes-specific flow outside DeployService (routers/k8s_deploy._deploy_k8s_core)"
             )
         if user is not None:
             enforce_deploy_perm(user, deploy_type)
@@ -205,13 +207,14 @@ class DeployService:
         if use_digest:
             if deploy_type != "ssh":
                 raise ValidationError(
-                    "digest 固定当前仅支持 SSH 部署；Compose 的 IMAGE/TAG 变量无法携带 digest",
-                    error_key="errors.deploy_validation",
+                    "Digest pinning currently supports SSH deployment only; Compose IMAGE/TAG variables cannot carry a digest",
+                    error_key="errors.digest_mode_unsupported",
                 )
             if not digest:
                 raise ValidationError(
-                    f"未能解析 tag '{tag}' 的 digest（仓库未同步或不可达），无法按 digest 部署",
-                    error_key="errors.deploy_validation",
+                    f"Could not resolve the digest for tag '{tag}' (registry not synced or unreachable); cannot deploy by digest",
+                    error_key="errors.digest_unresolved",
+                    error_params={"tag": tag},
                 )
             image = f"{registry}/{harbor_repo}@{digest}"
         else:
@@ -222,7 +225,7 @@ class DeployService:
         running = find_running_deploy(self._db, project_key)
         if running:
             raise ValidationError(
-                f"项目 '{project_key}' 已有部署进行中 (deploy #{running['deploy_id']})，请等待完成或取消后再试",
+                f"Project '{project_key}' already has a deployment in progress (deploy #{running['deploy_id']}); wait or cancel it first",
                 error_key="errors.deploy_busy",
             )
 
@@ -499,9 +502,9 @@ class DeployService:
             duration_ms = int((time.time() - started) * 1000)
             error_output = self._build_output(results, is_batch, total)
             if error_output:
-                error_output += f"\n\n━━━ 部署异常中断: {e} ━━━"
+                error_output += f"\n\n━━━ Deployment interrupted by error: {e} ━━━"
             else:
-                error_output = f"部署异常中断: {e}"
+                error_output = f"Deployment interrupted by error: {e}"
             finish_deploy_record(
                 self._db,
                 deploy_id,

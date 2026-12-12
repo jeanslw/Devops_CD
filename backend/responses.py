@@ -3,13 +3,22 @@
 from typing import Any
 
 
-def ok(data: Any = None, message: str = "") -> dict:
+def ok(
+    data: Any = None,
+    message: str = "",
+    message_key: str | None = None,
+    message_params: dict | None = None,
+) -> dict:
     """成功响应"""
     result: dict[str, Any] = {"success": True}
     if data is not None:
         result["data"] = data
     if message:
         result["message"] = message
+    if message_key:
+        result["message_key"] = message_key
+        if message_params:
+            result["message_params"] = message_params
     return result
 
 

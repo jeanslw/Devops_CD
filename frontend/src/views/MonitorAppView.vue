@@ -63,7 +63,7 @@
                 <thead><tr><th>{{ $t('monitor.namespace') }}</th><th>{{ $t('monitor.pod') }}</th><th>{{ $t('monitor.cpu') }}</th><th>{{ $t('monitor.memory') }}</th><th>{{ $t('monitor.status') }}</th><th>{{ $t('monitor.restarts') }}</th><th>{{ $t('monitor.node') }}</th></tr></thead>
                 <tbody>
                   <tr v-if="podsLoading"><td colspan="7" style="text-align:center;color:#888">{{ $t('common.loading') }}</td></tr>
-                  <tr v-else v-for="p in filteredPods" :key="p.name" style="cursor:pointer" @click="showPodDetail(p)" title="点击查看详情">
+                  <tr v-else v-for="p in filteredPods" :key="p.name" style="cursor:pointer" @click="showPodDetail(p)" :title="t('monitor.clickForDetails')">
                     <td>{{ p.namespace }}</td>
                     <td><strong>{{ p.name }}</strong></td>
                     <td style="color:#ffab40">{{ p.cpu || '?' }}</td>
@@ -133,6 +133,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { apiText } from '@/composables/useError'
 import { useAuth } from '@/composables/useAuth'
 
 const route = useRoute()
@@ -223,7 +224,7 @@ async function loadServers() {
     const r = await fetch('/api/monitor/servers', { headers: auth.A() })
     if (auth.handle401(r)) return
     const ct = r.headers.get('content-type') || ''
-    if (!ct.includes('application/json')) { console.error('monitor/servers 返回非 JSON'); return }
+    if (!ct.includes('application/json')) { console.error('monitor/servers returned non-JSON'); return }
     const d = await r.json()
     servers.value = Array.isArray(d.servers) ? d.servers : []
   } catch (e) {} finally { loading.value = false }
@@ -290,7 +291,7 @@ async function loadNodes(sid) {
     if (!ct.includes('application/json')) { nodesError.value = t('monitor.apiError'); return }
     const d = await r.json()
     if (d.has_metrics) nodes.value = d.nodes || []
-    else nodesError.value = t('monitor.nodeError') + (d.hint ? '<br><small>' + d.hint + '</small>' : '')
+    else nodesError.value = t('monitor.nodeError') + (d.hint_key || d.hint ? '<br><small>' + apiText(d, 'hint', 'monitor.nodeError') + '</small>' : '')
   } catch (e) { nodesError.value = t('monitor.loadFailed', { msg: e.message }) } finally { nodesLoading.value = false }
 }
 

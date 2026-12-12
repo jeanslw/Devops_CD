@@ -373,7 +373,7 @@ class ComposeDeployer(Deployer):
             return None
         except Exception as e:
             logger.error("Compose _upload_file failed", exc_info=e)
-            return "文件上传失败"
+            return "File upload failed"
 
     def _ssh_run(self, ssh, cmd: str, image: str) -> DeployResult:
         try:
@@ -385,7 +385,7 @@ class ComposeDeployer(Deployer):
             )
         except Exception as e:
             logger.error("Compose _ssh_run failed", exc_info=e)
-            return DeployResult(image=image, status="failed", output="命令执行失败")
+            return DeployResult(image=image, status="failed", output="Command execution failed")
 
     def _ssh_exec_stream(self, ssh, cmd: str, callback) -> tuple[str, int]:
         """实时流式执行命令(委托给共享实现),返回 (output, exit_code)"""

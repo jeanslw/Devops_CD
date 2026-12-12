@@ -17,8 +17,8 @@ security = HTTPBearer(auto_error=False)
 
 CD_SYSTEM = "cd"
 WILDCARD_PERM = "*"
-CD_NOT_ENABLED_MSG = "CD 服务未启用：请在 Devops-Glue 后台「API集成服务」中启用 Devops-CD"
-CD_NOT_DEPLOYED_MSG = "CD 服务未部署：CD 数据表未建全"
+CD_NOT_ENABLED_MSG = "CD is not enabled: enable Devops-CD in the Devops-Glue console under API Integration Services"
+CD_NOT_DEPLOYED_MSG = "CD is not deployed: CD tables are incomplete"
 
 
 SESSION_TOKEN_BYTES = 32
@@ -102,7 +102,7 @@ def cd_deploy_gate(db: Database) -> None:
         return
     preview = "、".join(missing[:6]) + ("…" if len(missing) > 6 else "")
     raise AppException(
-        f"{CD_NOT_DEPLOYED_MSG}（缺失 {len(missing)} 张：{preview}）。{cd_deploy_hint(db.driver, state.provision)}",
+        f"{CD_NOT_DEPLOYED_MSG} ({len(missing)} missing: {preview}). {cd_deploy_hint(db.driver, state.provision)}",
         status_code=503,
         error_key="errors.cd_not_deployed",
         error_params={"tables": "、".join(missing)},
@@ -163,7 +163,11 @@ def _oidc_identity(db: Database, token: str, username: str) -> dict:
         raise
     if _identity_disabled(ident):
         _revoke_session_quietly(db, token)
-        raise AppException("该账号已被停用，请联系管理员", status_code=401, error_key="errors.user_disabled")
+        raise AppException(
+            "This account has been disabled. Please contact your administrator",
+            status_code=401,
+            error_key="errors.user_disabled",
+        )
     if not _has_system(ident.get("systems"), CD_SYSTEM):
         _revoke_session_quietly(db, token)
         raise AppException("Access denied: CD system not authorized", status_code=401, error_key="errors.no_cd_access")
@@ -296,10 +300,14 @@ def load_user_context(db: Database, username: str) -> dict:
 
     ident = glue_identity.get_identity(username)
     if _identity_disabled(ident):
-        raise AppException("该账号已被停用，请联系管理员", status_code=403, error_key="errors.user_disabled")
+        raise AppException(
+            "This account has been disabled. Please contact your administrator",
+            status_code=403,
+            error_key="errors.user_disabled",
+        )
     if not _has_system(ident.get("systems"), CD_SYSTEM):
         raise AppException(
-            "该账号无 CD 访问权限，请联系管理员",
+            "This account has no CD access. Please contact your administrator",
             status_code=403,
             error_key="errors.no_cd_access",
         )

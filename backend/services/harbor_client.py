@@ -41,10 +41,10 @@ class HarborClient(RegistryProvider):
         except CiClientError as e:
             code = e.status_code
             if code in (401, 403):
-                raise RegistryPermissionDeniedError(f"镜像仓库拒绝访问（HTTP {code}）: {path}")
+                raise RegistryPermissionDeniedError(f"Registry access denied (HTTP {code}): {path}")
             if code == 404:
                 return []
-            raise HarborUnavailableError(f"镜像仓库不可用：{e}") from e
+            raise HarborUnavailableError(f"Registry unavailable: {e}") from e
 
     def _post(self, path: str) -> bool:
         try:
@@ -53,8 +53,8 @@ class HarborClient(RegistryProvider):
         except CiClientError as e:
             code = e.status_code
             if code in (401, 403):
-                raise RegistryPermissionDeniedError(f"镜像仓库拒绝访问（HTTP {code}）: {path}")
-            raise HarborUnavailableError(f"镜像仓库不可用：{e}") from e
+                raise RegistryPermissionDeniedError(f"Registry access denied (HTTP {code}): {path}")
+            raise HarborUnavailableError(f"Registry unavailable: {e}") from e
 
     def get_projects(self) -> list[str]:
         data = self._get("/api/harbor/projects")

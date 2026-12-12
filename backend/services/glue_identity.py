@@ -82,9 +82,9 @@ def _glue_get(path: str) -> tuple[int, Any]:
     """
     base = (settings.ci_api_url or "").rstrip("/")
     if not base:
-        raise _GlueUnavailable("CI_API_URL 未配置：oidc 模式需要 Glue 地址作为身份来源")
+        raise _GlueUnavailable("CI_API_URL is not configured; oidc mode requires a Glue address as identity source")
     if not settings.ci_api_token:
-        raise _GlueUnavailable("CI_API_TOKEN 未配置：oidc 模式下所有 Glue 调用都用 dg_ 服务 token（§3.1）")
+        raise _GlueUnavailable("CI_API_TOKEN is not configured; all Glue calls in oidc mode use the dg_ service token")
     try:
         resp = _session.get(
             f"{base}{path}",
@@ -92,13 +92,13 @@ def _glue_get(path: str) -> tuple[int, Any]:
             timeout=_HTTP_TIMEOUT,
         )
     except requests.RequestException as exc:
-        raise _GlueUnavailable(f"Glue 不可达：{exc}") from exc
+        raise _GlueUnavailable(f"Glue unreachable: {exc}") from exc
     if resp.status_code != 200:
         return resp.status_code, None
     try:
         return 200, resp.json()
     except ValueError as exc:
-        raise _GlueUnavailable("Glue 响应不是合法 JSON") from exc
+        raise _GlueUnavailable("Glue response is not valid JSON") from exc
 
 
 # ── 角色权限 ──
@@ -125,7 +125,7 @@ def role_permissions(role: str) -> list[str]:
             return list(cached["permissions"])
         if _role_negative.get(role, 0.0) > now:
             raise GlueIdentityError(
-                f"角色 {role!r} 不存在（404 负缓存中，窗口 {window}s）",
+                f"Role {role!r} does not exist (404 negative cache, window {window}s)",
                 status_code=401,
                 error_key="errors.identity_unavailable",
             )
@@ -136,21 +136,21 @@ def role_permissions(role: str) -> list[str]:
             _role_negative[role] = time.time() + window
         _warn_throttled(
             f"role404:{role}",
-            "Glue 角色权限端返回 404：角色 %r 在 roles 表中不存在（角色悬空），按 fail-closed 拒绝；"
-            "角色行恢复后 ≤ %ss 自动恢复",
+            "Glue role-permissions endpoint returned 404: role %r is absent from the roles table; "
+            "rejecting (fail-closed). Recovers automatically within %ss after the role row is restored",
             role,
             window,
         )
         raise GlueIdentityError(
-            f"角色 {role!r} 不存在：身份不可用（请联系管理员核对 Glue 角色配置）",
+            f"Role {role!r} does not exist: identity unavailable (ask an administrator to check the Glue role configuration)",
             status_code=401,
             error_key="errors.identity_unavailable",
         )
     if code != 200:
-        raise _GlueUnavailable(f"角色权限端返回 HTTP {code}")
+        raise _GlueUnavailable(f"Role-permissions endpoint returned HTTP {code}")
     perms = body.get("permissions") if isinstance(body, dict) else None
     if not isinstance(perms, list):
-        raise _GlueUnavailable("角色权限端响应结构异常（缺 permissions 数组）")
+        raise _GlueUnavailable("Role-permissions response has an unexpected shape (missing permissions array)")
     resolved = [str(p) for p in perms]
     with _lock:
         _perm_cache[role] = {"permissions": resolved, "checked_at": time.time()}
@@ -171,14 +171,16 @@ def _fetch_identity(username: str) -> dict:
     code, body = _glue_get(_USERS_PATH.format(username=quote(username, safe="")))
     if code == 404:
         raise GlueIdentityError(
-            f"账号 {username!r} 在 Glue 中不存在（可能已被删除）",
+            f"Account {username!r} does not exist in Glue (it may have been deleted)",
             status_code=401,
             error_key="errors.identity_unavailable",
         )
     if code != 200:
-        raise _GlueUnavailable(f"用户端返回 HTTP {code}")
+        raise _GlueUnavailable(f"User endpoint returned HTTP {code}")
     if not isinstance(body, dict):
-        raise _GlueUnavailable("用户端响应结构异常（应为裸对象，不带 data 包裹）")
+        raise _GlueUnavailable(
+            "User endpoint response has an unexpected shape (expected a bare object without a data wrapper)"
+        )
     return {
         "username": str(body.get("username") or username).strip().lower(),
         "role": body.get("role") or "",
@@ -197,14 +199,14 @@ def _soft_fail_or_raise(key: str, cached: dict | None, exc: _GlueUnavailable) ->
     if cached and cached["usable"] and grace > 0 and time.time() - cached["last_ok_at"] <= grace:
         _warn_throttled(
             f"softfail:{key}",
-            "Glue 不可达：账号 %r 在软失败窗口（%ss）内沿用 last-known-good 身份（%s）",
+            "Glue unreachable: account %r is using its last-known-good identity within the soft-fail window (%ss) (%s)",
             key,
             grace,
             exc.message,
         )
         return dict(cached)
     raise GlueIdentityError(
-        f"Glue 不可达且超出软失败窗口，拒绝访问：{exc.message}",
+        f"Glue unreachable beyond the soft-fail window; access denied: {exc.message}",
         status_code=503,
         error_key="errors.service_unavailable",
     ) from exc
@@ -223,7 +225,7 @@ def get_identity(username: str, *, force: bool = False) -> dict:
     """
     key = (username or "").strip().lower()
     if not key or len(key) > _USERNAME_MAX_LEN:
-        raise GlueIdentityError("用户名非法", status_code=401, error_key="errors.identity_unavailable")
+        raise GlueIdentityError("Invalid username", status_code=401, error_key="errors.identity_unavailable")
 
     now = time.time()
     window = max(settings.oidc_revalidate_seconds, 1)
@@ -234,7 +236,7 @@ def get_identity(username: str, *, force: bool = False) -> dict:
         if cached["usable"]:
             return cached
         raise GlueIdentityError(
-            f"账号 {key!r} 的身份当前不可用（角色悬空，详见 WARN 日志）",
+            f"Identity for account {key!r} is currently unavailable (dangling role; see WARN logs)",
             status_code=401,
             error_key="errors.identity_unavailable",
         )

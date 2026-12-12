@@ -100,7 +100,7 @@ class CiClient:
         data = resp.json()
         token = data.get("token")
         if not token:
-            raise CiClientError("CI 登录响应缺少 token 字段")
+            raise CiClientError("CI login response is missing the token field")
         return token
 
     def _ensure_token(self):
@@ -117,9 +117,9 @@ class CiClient:
             try:
                 self._token = self._login()
                 self._token_expiry = time.time() + 86400
-                logger.info("CI token 已刷新")
+                logger.info("CI token refreshed")
             except requests.RequestException as e:
-                raise CiClientError(f"CI 登录失败: {e}") from e
+                raise CiClientError(f"CI login failed: {e}") from e
 
     # ── 通用请求 ──
 
@@ -140,12 +140,12 @@ class CiClient:
             status = e.response.status_code if e.response is not None else None
             remote = self._extract_error_message(e.response)
             raise CiClientError(
-                f"CI API GET 失败 [{url}]: {remote or e}", status_code=status, remote_message=remote
+                f"CI API GET failed [{url}]: {remote or e}", status_code=status, remote_message=remote
             ) from e
         except requests.RequestException as e:
-            raise CiClientError(f"CI 请求失败 [{url}]: {e}") from e
+            raise CiClientError(f"CI request failed [{url}]: {e}") from e
         except ValueError as e:
-            raise CiClientError(f"CI API 返回非 JSON [{url}]: {e}") from e
+            raise CiClientError(f"CI API returned non-JSON [{url}]: {e}") from e
 
     def _post(self, url: str, body: dict) -> Any:
         self._ensure_token()
@@ -159,7 +159,7 @@ class CiClient:
                 resp = self._session.post(url, json=body, headers=self._auth_headers(), timeout=self._timeout)
                 resp.raise_for_status()
                 return resp.json()
-            raise CiClientError(f"CI API POST 失败 [{url}]: {e}") from e
+            raise CiClientError(f"CI API POST failed [{url}]: {e}") from e
 
     @staticmethod
     def _extract_error_message(resp) -> str | None:
@@ -186,14 +186,14 @@ class CiClient:
                 resp = self._session.get(url, headers=self._auth_headers(), timeout=self._timeout)
                 resp.raise_for_status()
                 return resp.text
-            raise CiClientError(f"CI API GET 失败 [{url}]: {e}") from e
+            raise CiClientError(f"CI API GET failed [{url}]: {e}") from e
 
     def _auth_headers(self) -> dict:
         return {"Authorization": f"Bearer {self._token}"}
 
     def _force_relogin(self):
         if self._static_token:
-            raise CiClientError("CI API token 无效（已撤销或过期），请在 CI「API 管理」重新生成")
+            raise CiClientError("CI API token is invalid (revoked or expired); regenerate it in CI API management")
         with self._lock:
             self._token = None
         self._ensure_token()
@@ -291,8 +291,8 @@ class CiClient:
                     raise
                 self._refs_missing_until = time.time() + _REFS_MISSING_TTL
                 logger.warning(
-                    "CI /refs 不可用（HTTP %s），%d 秒内回退 /branches：分支可用但无 Tag 候选"
-                    "（升级 Devops-Glue 后自动恢复）",
+                    "CI /refs unavailable (HTTP %s); falling back to /branches for %d seconds: "
+                    "branches are available but no tag candidates (recovers after upgrading Devops-Glue)",
                     e.status_code,
                     int(_REFS_MISSING_TTL),
                 )
@@ -380,7 +380,7 @@ def get_ci_client() -> CiClient:
         from backend.config import settings
 
         if not settings.ci_api_url:
-            raise CiClientError("CI_API_URL 未配置，请在 .env 中设置")
+            raise CiClientError("CI_API_URL is not configured; set it in .env")
         _client_instance = CiClient(
             base_url=settings.ci_api_url,
             username=settings.ci_admin_user,

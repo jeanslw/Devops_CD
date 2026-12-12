@@ -97,7 +97,7 @@ import { useI18n } from 'vue-i18n'
 import { toLocalDisplay } from '@/utils/time.js'
 import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
-import { useError } from '@/composables/useError'
+import { useError, apiText } from '@/composables/useError'
 
 const auth = useAuth()
 const { t, te } = useI18n()
@@ -106,7 +106,7 @@ const { showError } = useError()
 
 const repos = ref([])
 const loading = ref(true)
-const lastSyncText = ref('加载中…')
+const lastSyncText = ref(t('common.loading'))
 const syncUnreachable = ref(false)
 const syncInterval = ref(0)
 let _syncing = false
@@ -187,13 +187,13 @@ async function loadRepos() {
     const r = await fetch('/api/registry/repositories', { headers: auth.A() })
     if (auth.handle401(r)) return
     const ct = r.headers.get('content-type') || ''
-    if (!ct.includes('application/json')) { console.error('registry/repositories 返回非 JSON'); return }
+    if (!ct.includes('application/json')) { console.error('registry/repositories returned non-JSON'); return }
     const data = await r.json()
     repos.value = Array.isArray(data.repositories) ? data.repositories : []
     lastSyncText.value = syncUnreachable.value
       ? t('registry.syncUnreachable')
       : (data.last_sync ? t('registry.lastSync', { time: formatTime(data.last_sync) }) : t('registry.notSynced'))
-  } catch (e) { console.error('加载仓库列表失败:', e) } finally { loading.value = false }
+  } catch (e) { console.error('Failed to load repositories:', e) } finally { loading.value = false }
 }
 
 async function loadSyncConfig() {
@@ -293,12 +293,12 @@ async function loadArtifacts(page) {
     const r = await fetch(`/api/registry/artifacts/${artifactRepoId.value}?page=${page}&page_size=${artifactPageSize}`, { headers: auth.A() })
     if (auth.handle401(r)) return
     const ct = r.headers.get('content-type') || ''
-    if (!ct.includes('application/json')) { console.error('registry/artifacts 返回非 JSON'); return }
+    if (!ct.includes('application/json')) { console.error('registry/artifacts returned non-JSON'); return }
     const data = await r.json()
     artifacts.value = Array.isArray(data.items) ? data.items : []
     artifactTotal.value = data.total || 0
     artifactTotalPages.value = data.total_pages || 1
-  } catch (e) { console.error('加载 artifacts 失败:', e) } finally { artifactLoading.value = false }
+  } catch (e) { console.error('Failed to load artifacts:', e) } finally { artifactLoading.value = false }
 }
 
 function backToRepos() {
@@ -356,11 +356,10 @@ async function showScanReport(a) {
     } else {
       // 报告取不到(未扫描 / Tag 不存在 / 该仓库类型不支持扫描 / 无查询权限等)如实提示,
       // 不再统一显示成"未发现漏洞"
-      const key = d?.error_key
-      scanDialog.error = (key && te(key)) ? t(key) : (d?.error || d?.detail || t('common.error'))
+      scanDialog.error = apiText(d, 'error')
     }
   } catch (e) {
-    scanDialog.error = '加载失败: ' + e.message
+    scanDialog.error = t('registry.scanLoadFailed', { msg: e.message })
   } finally { scanDialog.loading = false }
 }
 
@@ -390,11 +389,16 @@ function renderScanReport(data, tag) {
     const sevOrder = { Critical: 0, High: 1, Medium: 2, Low: 3 }
     vulns.sort((a, b) => (sevOrder[a.severity] || 9) - (sevOrder[b.severity] || 9))
     html += `<div class="table-wrap" style="max-height:420px;overflow:auto"><table class="data-table" style="font-size:12px">
-      <thead><tr><th>缺陷码</th><th style="width:70px">严重度</th><th>组件</th><th>当前版本</th><th>修复版本</th></tr></thead><tbody>`
+      <thead><tr><th>${t('registry.scanDialog.colVulnId')}</th><th style="width:70px">${t('registry.scanDialog.colSeverity')}</th><th>${t('registry.scanDialog.colComponent')}</th><th>${t('registry.scanDialog.colCurrentVersion')}</th><th>${t('registry.scanDialog.colFixedVersion')}</th></tr></thead><tbody>`
     html += vulns.map(v => {
       const sev = v.severity || ''
       const sevClass = { Critical: 'sev-critical', High: 'sev-high', Medium: 'sev-medium', Low: 'sev-low' }
-      const sevLabel = { Critical: '危急', High: '严重', Medium: '中等', Low: '其他' }
+      const sevLabel = {
+        Critical: t('registry.scanDialog.sevCritical'),
+        High: t('registry.scanDialog.sevHigh'),
+        Medium: t('registry.scanDialog.sevMedium'),
+        Low: t('registry.scanDialog.sevLow')
+      }
       return `<tr><td style="font-size:11px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(v.id)}">${esc(v.id)}</td>
         <td><span class="severity-badge ${sevClass[sev] || 'sev-none'}">${sevLabel[sev] || esc(sev)}</span></td>
         <td style="font-size:11px">${esc(v.package)}</td>

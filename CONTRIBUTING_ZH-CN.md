@@ -57,7 +57,8 @@
 ### 3. 编写代码
 - **代码风格**：Python 代码遵循 **ruff**（`ruff check .`），配置见 `pyproject.toml`。行宽尽量控制在 120 字符内。
 - **测试**：在 `backend/tests/` 下新增/更新单元测试，运行 `python -m pytest backend/tests`。
-- **国际化**：用户可见的日志信息统一使用 `S("deploy_log.xxx")` 助手，并同时在 `frontend/src/locales/` 的 `en` 与 `zh` 中补充条目。
+- **国际化**：用户可见文案使用翻译键，并同时在 `frontend/src/locales/` 的 `en` 与 `zh` 中补充条目；部署日志使用 `S("deploy_log.xxx")` 助手，接口响应携带 `message_key`/`message_params`、`detail_key`/`detail_params`、`error_key`/`error_params` 或 `hint_key`/`hint_params`，由前端翻译。
+- **文案语言**：服务端日志、print 输出、前端调试输出、启动预检与 CI 脚本统一使用英文。
 - **文档**：你的贡献必须包含或更新相关文档：
     - 在 `README.md` / `README_ZH-CN.md` 或 `docs/` 下更新使用说明。
     - 如果是新的 API 接口，更新手册中的 OpenAPI / 端点列表。

@@ -29,7 +29,7 @@ class NotFoundError(AppException):
 
     def __init__(
         self,
-        message: str = "资源不存在",
+        message: str = "Resource not found",
         detail: dict | None = None,
         error_key: str | None = "errors.not_found",
         error_params: dict | None = None,
@@ -42,7 +42,7 @@ class ConflictError(AppException):
 
     def __init__(
         self,
-        message: str = "资源冲突",
+        message: str = "Resource conflict",
         detail: dict | None = None,
         error_key: str | None = "errors.conflict",
         error_params: dict | None = None,
@@ -55,7 +55,7 @@ class ValidationError(AppException):
 
     def __init__(
         self,
-        message: str = "参数无效",
+        message: str = "Invalid parameters",
         detail: dict | None = None,
         error_key: str | None = "errors.validation",
         error_params: dict | None = None,
@@ -68,7 +68,7 @@ class ServiceUnavailableError(AppException):
 
     def __init__(
         self,
-        message: str = "服务不可用",
+        message: str = "Service unavailable",
         detail: dict | None = None,
         error_key: str | None = "errors.service_unavailable",
         error_params: dict | None = None,
@@ -81,7 +81,7 @@ class DatabaseError(AppException):
 
     def __init__(
         self,
-        message: str = "数据库错误",
+        message: str = "Database error",
         detail: dict | None = None,
         error_key: str | None = "errors.database",
         error_params: dict | None = None,

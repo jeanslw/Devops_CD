@@ -227,7 +227,10 @@ def _make_target(srv) -> DeployTarget:
         password = decrypt_strict(srv["password"] or "")
         ssh_key = decrypt_strict(srv["ssh_key"] or "")
     except DecryptError as e:
-        raise DecryptError(f"服务器「{srv.get('name')}」凭据解密失败：{e}") from e
+        raise DecryptError(
+            f'Failed to decrypt credentials for server "{srv.get("name")}": {e}',
+            error_key=e.error_key,
+        ) from e
     srv_type = (srv.get("type") or "").lower()
     return DeployTarget(
         host=srv["host"],

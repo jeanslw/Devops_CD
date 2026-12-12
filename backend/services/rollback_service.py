@@ -90,7 +90,7 @@ def prepare_rollback(
     if before_deploy_id:
         ref = _find_record(db, project, before_deploy_id)
         if not ref:
-            raise NotFoundError("部署记录不存在", error_key="errors.rollback_not_found")
+            raise NotFoundError("Deployment record not found", error_key="errors.rollback_not_found")
         mode = ref["deploy_type"] or ""
 
     native = mode in ("k8s/kubectl", "k8s/helm", "k8s/argocd")
@@ -113,14 +113,22 @@ def prepare_rollback(
         source = find_rollback_source(db, project, before_deploy_id, mode)
 
     if not source:
-        raise NotFoundError("无可用回滚版本（需存在成功部署记录）", error_key="errors.rollback_not_found")
+        raise NotFoundError(
+            "No version available for rollback (a successful deployment record is required)",
+            error_key="errors.rollback_not_found",
+        )
 
     try:
         params = json.loads(source["params_json"] or "{}")
     except (TypeError, ValueError) as e:
-        raise ValidationError("该部署记录的参数快照已损坏", error_key="errors.rollback_unsupported") from e
+        raise ValidationError(
+            "The parameter snapshot of this deployment record is corrupted", error_key="errors.rollback_unsupported"
+        ) from e
     if not params.get("deploy_type"):
-        raise ValidationError("该部署记录缺少回滚所需参数快照", error_key="errors.rollback_unsupported")
+        raise ValidationError(
+            "This deployment record lacks the parameter snapshot required for rollback",
+            error_key="errors.rollback_unsupported",
+        )
 
     rollback_type = "native" if (native and not tag) else "replay"
     params["rollback_type"] = rollback_type
@@ -128,7 +136,7 @@ def prepare_rollback(
     if tag:
         params["tag"] = tag
 
-    marker = f"[回滚到 {tag}]" if tag else f"[回滚 #{source['id']}]"
+    marker = f"[rollback to {tag}]" if tag else f"[rollback #{source['id']}]"
     user_note = (note or "").strip()
     max_note_len = 512 - len(marker) - 1
     if max_note_len > 0 and len(user_note) > max_note_len:

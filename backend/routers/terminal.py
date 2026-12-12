@@ -46,7 +46,7 @@ _DANGEROUS_PATTERNS = [
     r"\bchmod\s+.*-R\s+\d+\s+/etc",
 ]
 
-_DANGEROUS_WARNING = "\r\n⚠️  危险命令已被拦截，未发送到服务器\r\n"
+_DANGEROUS_WARNING = "\r\n⚠️  Dangerous command blocked; not sent to the server\r\n"
 
 
 def _check_dangerous(cmd: str) -> bool:
@@ -71,7 +71,7 @@ async def _ws_verify(token: str | None = None) -> str:
     不再接受 ?token= 查询串,避免令牌进入访问日志与反向代理日志.
     """
     if not token:
-        raise HTTPException(401, "请登录")
+        raise HTTPException(401, "Please log in")
     db = get_db()
     try:
         cd_deploy_gate(db)
@@ -80,10 +80,10 @@ async def _ws_verify(token: str | None = None) -> str:
     with db.conn() as conn:
         sess = _lookup_session(conn, token)
         if sess is None:
-            raise HTTPException(401, "token 无效")
+            raise HTTPException(401, "Invalid token")
         if time.time() > sess["expires_at"]:
             _delete_session(conn, token)
-            raise HTTPException(401, "token 已过期，请重新登录")
+            raise HTTPException(401, "Token expired. Please log in again")
     try:
         ident = _oidc_identity(db, token, sess["username"])
     except AppException as exc:
@@ -97,17 +97,17 @@ async def terminal(websocket: WebSocket, server_id: int):
     try:
         username = await _ws_verify(token)
     except HTTPException as e:
-        await websocket.close(code=4001, reason="CD 未部署" if e.status_code == 503 else "鉴权失败")
+        await websocket.close(code=4001, reason="CD not deployed" if e.status_code == 503 else "Authentication failed")
         return
 
     db = get_db()
     try:
         ident = glue_identity.get_identity(username)
     except AppException:
-        await websocket.close(code=4003, reason="权限校验不可用")
+        await websocket.close(code=4003, reason="Permission check unavailable")
         return
     if not _webshell_permitted(ident.get("role") or "", ident.get("permissions") or []):
-        await websocket.close(code=4003, reason="权限不足")
+        await websocket.close(code=4003, reason="Permission denied")
         return
 
     await websocket.accept()
@@ -117,7 +117,7 @@ async def terminal(websocket: WebSocket, server_id: int):
     with db.conn() as conn:
         srv = conn.execute("SELECT * FROM cd_servers WHERE id=?", (server_id,)).fetchone()
     if not srv:
-        await websocket.send_text("\r\n❌ 服务器不存在\r\n")
+        await websocket.send_text("\r\n❌ Server not found\r\n")
         await websocket.close()
         return
 
@@ -125,7 +125,7 @@ async def terminal(websocket: WebSocket, server_id: int):
         password = decrypt_strict(srv["password"] or "")
         ssh_key = decrypt_strict(srv["ssh_key"] or "")
     except DecryptError as e:
-        await websocket.send_text(f"\r\n❌ 服务器凭据解密失败：{e}\r\n")
+        await websocket.send_text(f"\r\n❌ Failed to decrypt server credentials: {e}\r\n")
         await websocket.close()
         return
     target = DeployTarget(
@@ -139,18 +139,18 @@ async def terminal(websocket: WebSocket, server_id: int):
     try:
         ssh = await asyncio.to_thread(ssh_connect, target, settings.ssh_timeout)
     except Exception as e:
-        await websocket.send_text(f"\r\n❌ SSH 连接失败: {e}\r\n")
+        await websocket.send_text(f"\r\n❌ SSH connection failed: {e}\r\n")
         await websocket.close()
         return
 
     try:
         chan = await asyncio.to_thread(ssh.invoke_shell, term="xterm-256color", width=100, height=28)
     except Exception as e:
-        await websocket.send_text(f"\r\n❌ Shell 创建失败: {e}\r\n")
+        await websocket.send_text(f"\r\n❌ Failed to create shell: {e}\r\n")
         ssh.close()
         await websocket.close()
         return
-    assert chan is not None, "SSH shell channel 创建失败"
+    assert chan is not None, "SSH shell channel creation failed"
     chan.settimeout(0.0)
 
     async def ssh_to_ws():
@@ -189,7 +189,7 @@ async def terminal(websocket: WebSocket, server_id: int):
                             if _check_dangerous(line):
                                 buf = ""
                                 logging.getLogger(__name__).warning(
-                                    "WebShell 危险命令被拦截 server_id=%s user=%s cmd=%.200s",
+                                    "WebShell dangerous command blocked server_id=%s user=%s cmd=%.200s",
                                     server_id,
                                     username,
                                     line,
@@ -241,16 +241,16 @@ async def upload_file(
     with db.conn() as conn:
         srv = conn.execute("SELECT * FROM cd_servers WHERE id=?", (server_id,)).fetchone()
     if not srv:
-        raise NotFoundError("服务器不存在", error_key="errors.server_not_found")
+        raise NotFoundError("Server not found", error_key="errors.server_not_found")
 
     _fn = (file.filename or "").replace("\\", "/")
     _fn = re.sub(r"^[a-zA-Z]:", "", _fn)
     safe_filename = _fn.rsplit("/", 1)[-1]
     if not safe_filename:
-        raise ValidationError("无效文件名", error_key="errors.invalid_filename")
+        raise ValidationError("Invalid filename", error_key="errors.invalid_filename")
 
     if not path.startswith("/"):
-        raise ValidationError("路径必须为绝对路径，如 /tmp", error_key="errors.path_absolute")
+        raise ValidationError("Path must be absolute, e.g. /tmp", error_key="errors.path_absolute")
 
     combined = (path.rstrip("/") + "/" + safe_filename).replace("\\", "/")
     combined = re.sub(r"^[a-zA-Z]:", "", combined)
@@ -259,7 +259,7 @@ async def upload_file(
     for prefix in blocked_prefixes:
         if target == prefix or target.startswith(prefix + "/"):
             raise ValidationError(
-                f"不允许上传到系统目录: {prefix}",
+                f"Upload to system directory is not allowed: {prefix}",
                 error_key="errors.upload_blocked_path",
                 error_params={"path": prefix},
             )
@@ -269,8 +269,10 @@ async def upload_file(
         ssh_key = decrypt_strict(srv["ssh_key"] or "")
     except DecryptError as e:
         raise AppException(
-            f"服务器「{srv['name']}」凭据解密失败，请检查口令/私钥是否完好，及 SECRET_KEY 是否与加密时一致：{e}",
+            f"Failed to decrypt credentials for server '{srv['name']}': check the password/key and SECRET_KEY: {e}",
             status_code=500,
+            error_key=getattr(e, "error_key", "errors.decrypt_failed"),
+            error_params=getattr(e, "error_params", None),
         ) from e
     dt = DeployTarget(
         host=srv["host"],
@@ -282,7 +284,7 @@ async def upload_file(
     try:
         ssh = await asyncio.to_thread(ssh_connect, dt, settings.ssh_timeout)
     except Exception as e:
-        raise ValidationError(f"SSH 连接失败: {e}", error_key="errors.ssh_connect_failed") from e
+        raise ValidationError(f"SSH connection failed: {e}", error_key="errors.ssh_connect_failed") from e
 
     sftp = None
     try:
@@ -294,9 +296,14 @@ async def upload_file(
                 if not chunk:
                     break
                 f.write(chunk)
-        return ok(data={"path": target}, message="文件上传成功")
+        return ok(
+            data={"path": target},
+            message=f"Uploaded to {target}",
+            message_key="shell.uploadSuccess",
+            message_params={"path": target},
+        )
     except Exception as e:
-        raise ValidationError(f"上传失败: {e}", error_key="errors.upload_failed") from e
+        raise ValidationError(f"Upload failed: {e}", error_key="errors.upload_failed") from e
     finally:
         if sftp is not None:
             with contextlib.suppress(Exception):

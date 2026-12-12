@@ -386,7 +386,7 @@ async function doStop() {
   const manifestStop = cdType.value === 'kubectl' && kubectlMode.value === 'apply' && stopManifest.value
   if (!await confirm({ text: t(manifestStop ? 'deploy.confirmStopManifest' : 'deploy.confirmStop'), danger: true })) return
   const cid = parseInt(clusterId.value) || 0
-  if (!cid) return toast('请选择集群', false)
+  if (!cid) return toast(t('errors.select_cluster'), false)
   const body = {
     project: selectedProject.value,
     deploy_type: 'k8s',
