@@ -21,7 +21,8 @@
   - Artifact pagination clamps invalid page and page-size values to bounded ranges.
   - Webhook receiving moves token lookup, event writes and automatic forwarding to worker threads.
   - The container now honors the configured `PORT`, including its health check and published port.
-
+  - Frontend vue-i18n upgraded to 11.4.22+, fixing translation sanitizer XSS bypass and SSR element-escape issues.
+  - Removed the conflicting vue-i18n override in frontend dependencies that caused npm dependency resolution errors.
 ## v1.6.3 (2026-11-23)
 
 - **Added**
