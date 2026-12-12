@@ -1,21 +1,27 @@
-# CD Service - 和 PHP Devops-Glue 搭配使用
-# 数据库推荐 MySQL / MariaDB
+# CD Service — paired with the PHP Devops-Glue service.
+# Recommended database: MySQL / MariaDB.
 #
-# 配置分两层:
-#   · 部署层 -- 根目录 .env(数据库 / SECRET_KEY / 镜像仓库凭据 / CI 凭据),下面 env_file 注入容器;
-#     镜像仓库地址与类型不在此配置:由 Glue 契约端点 GET /api/integration/services/cd 下发(Glue ≥ 2.11).
-#   · 业务层 -- config/app.env(超时 / 缓存 TTL / 间隔 / 截断 / 命名空间 / 角色等),随镜像发布;
-#   优先级:进程环境变量 > 根 .env > config/app.env > 代码默认值 --
-#   临时覆盖业务参数:写进根 .env 或本文件的 environment 即可,无需重建镜像.
+# Configuration is split into two layers:
+#   · Deployment layer — repo-root .env (database / SECRET_KEY / registry creds / CI creds),
+#     injected into the container via `env_file` below. Registry URL and type are NOT set
+#     here: they are delivered by the Glue contract endpoint GET /api/integration/services/cd
+#     (requires Glue >= 2.11).
+#   · Application layer — config/app.env (timeouts / cache TTLs / intervals / truncation /
+#     namespaces / roles, etc.), shipped with the image.
+#   Precedence: process env > root .env > config/app.env > code defaults.
+#   To override an app value temporarily, add it to the root .env or this file's
+#   `environment:` block — no image rebuild needed.
 #
-# 联合部署(Devops_Glue 仓库 docker-compose.yml 里注释掉的 devops-cd 段),
-# 本文件独立部署时,仅挂载 SSH known_hosts 持久化卷(配合 read_only 容器加固).
+# For a combined deployment, use the (commented-out) devops-cd section in the Devops_Glue
+# repo's docker-compose.yml. When this file is deployed standalone, only the SSH known_hosts
+# persistent volume is mounted (in support of the read_only container hardening).
 
 services:
-  # 启动前环境变量预检(一次性容器,复用 devops-cd 镜像不增加额外构建):
-  # 1) MySQL 模式缺少连接必填项时输出英文指引并中止;
-  # 2) SECRET_KEY 未设置或是公开示例值时对**所有 driver** 中止 -- compose 无条件 read_only,
-  #    运行期自动生成 .cd_secret_key 必然写入失败,示例值也会在 crypto.py 启动期被清空后落入同一崩溃.
+  # Pre-startup env validation (one-shot container, reuses the devops-cd image):
+  # 1) In MySQL mode, aborts with English guidance if required connection vars are missing.
+  # 2) Aborts for **all drivers** if SECRET_KEY is unset or a public sample value — the
+  #    container is unconditionally read_only, so an auto-generated .cd_secret_key cannot be
+  #    written, and sample values are cleared at startup in crypto.py (same crash).
   env-check:
     build:
       context: .
@@ -31,7 +37,8 @@ services:
       DB_USER: ${DB_USER:-}
       DB_PASS: ${DB_PASS:-}
       SECRET_KEY: ${SECRET_KEY:-}
-      # SSO / OIDC 预检输入:密钥只在根 .env 维护,这里透传以表明契约.
+      # SSO / OIDC validation inputs: the secret is maintained only in the root .env;
+      # passed through here to declare the contract.
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       CD_OIDC_SECRET: ${CD_OIDC_SECRET:-}
       CD_OIDC_REDIRECT_URI: ${CD_OIDC_REDIRECT_URI:-}
@@ -99,10 +106,10 @@ services:
       PYTHONUNBUFFERED: "1"
       HOST: 0.0.0.0
       PORT: ${PORT:-8081}
-      # ── CI API 集成(和 PHP Devops-Glue 搭配时启用)──
+      # ── CI API integration (enable when paired with PHP Devops-Glue) ──
       #CI_API_URL: http://devops-glue
       #CI_API_TOKEN: dg_xxx
-      # ── SSO / OIDC(唯一登录方式;必填项缺失时 env-check 会中止启动)──
+      # ── SSO / OIDC (the only login method; env-check aborts startup if required values are missing) ──
       CD_OIDC_SECRET: ${CD_OIDC_SECRET:-}
       CD_OIDC_REDIRECT_URI: ${CD_OIDC_REDIRECT_URI:-}
     ports:
@@ -113,13 +120,16 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # MySQL / MariaDB 模式(推荐);SQLite 在根 .env 设置 DB_DRIVER=sqlite、DB_PATH=/data/data.db
-    # 数据库目录已挂载为命名卷 cd_data
+    # MySQL / MariaDB mode (recommended); for SQLite set DB_DRIVER=sqlite and
+    # DB_PATH=/data/data.db in the root .env. The database directory is mounted
+    # as the named volume cd_data.
     read_only: true
     tmpfs:
       - /tmp
     volumes:
-      # 挂整个 home 而非 .cd_service 子目录:命名卷挂到镜像不存在的子目录时初始属主为 root,appuser(uid 1000) 无写权限
+      # Mount the whole home dir rather than the .cd_service subdir: when a named volume is
+      # mounted on a subdir absent from the image, it is initially owned by root, so appuser
+      # (uid 1000) has no write permission.
       - cd_known_hosts:/home/appuser
       - cd_data:/data
     healthcheck:
