@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.6.5 (2026-12-20)
+
+- **Improved**
+  - CI client errors now read the translation key and error details from structured error responses, so diagnostics stay readable when the upstream plain-text message is absent.
+  - Read and write failures against the CI API now carry the upstream HTTP status code for error handling.
+  - This release matches Devops-Glue 2.11.8.
+
 ## v1.6.4 (2026-12-04)
 
 - **Added**

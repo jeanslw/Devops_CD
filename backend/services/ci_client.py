@@ -38,7 +38,7 @@ API = {
 class CiClientError(Exception):
     """CI API 调用异常.
     status_code:   上游 HTTP 状态码(写接口错误映射用,如 400/403/404/409;读接口为 None)
-    remote_message: 上游 jsonError 返回的 message(已翻译,仅诊断,非稳定标识)
+    remote_message: 上游结构化错误渲染出的文案(仅诊断,非稳定标识)
     """
 
     def __init__(self, message: str, status_code: int | None = None, remote_message: str | None = None):
@@ -159,20 +159,33 @@ class CiClient:
                 resp = self._session.post(url, json=body, headers=self._auth_headers(), timeout=self._timeout)
                 resp.raise_for_status()
                 return resp.json()
-            raise CiClientError(f"CI API POST failed [{url}]: {e}") from e
+            status = e.response.status_code if e.response is not None else None
+            remote = self._extract_error_message(e.response)
+            raise CiClientError(
+                f"CI API POST failed [{url}]: {remote or e}", status_code=status, remote_message=remote
+            ) from e
 
     @staticmethod
     def _extract_error_message(resp) -> str | None:
-        """从错误响应体提取 message(CI jsonError 返回 {code, message})."""
+        """从错误响应体提取文案.
+
+        Glue 2.11.8+ 返回结构化错误 {code, i18n_key, params}，不再默认带 message。
+        CD 不做翻译，展示 key 与 detail 供诊断；仍兼容旧版 message/detail 字段。
+        """
         if resp is None:
             return None
         try:
             data = resp.json()
         except Exception:
             return None
-        if isinstance(data, dict):
-            return data.get("message") or data.get("detail")
-        return None
+        if not isinstance(data, dict):
+            return None
+        key = data.get("i18n_key")
+        params = data.get("params")
+        detail = params.get("detail") if isinstance(params, dict) else None
+        if key:
+            return f"{key}: {detail}" if detail else str(key)
+        return data.get("message") or detail or data.get("detail")
 
     def _get_text(self, url: str) -> str:
         self._ensure_token()
@@ -186,7 +199,11 @@ class CiClient:
                 resp = self._session.get(url, headers=self._auth_headers(), timeout=self._timeout)
                 resp.raise_for_status()
                 return resp.text
-            raise CiClientError(f"CI API GET failed [{url}]: {e}") from e
+            status = e.response.status_code if e.response is not None else None
+            remote = self._extract_error_message(e.response)
+            raise CiClientError(
+                f"CI API GET failed [{url}]: {remote or e}", status_code=status, remote_message=remote
+            ) from e
 
     def _auth_headers(self) -> dict:
         return {"Authorization": f"Bearer {self._token}"}
