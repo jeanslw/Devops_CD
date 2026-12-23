@@ -633,7 +633,7 @@
     "deleted": "已删除",
     "template": "消息模板（可选）",
     "templatePlaceholder": "留空使用默认模板。可用变量：{time} {project} {tag} {status} {image} {target} {mode}",
-    "templateHint": "留空使用默认英文模板。模板含中文时，状态与部署模式等占位符值自动输出中文。",
+    "templateHint": "模板含中文输出中文，含英文文案输出英文；留空或仅含占位符时按配置的默认语言输出（默认英文）。",
     "noNotify": "— 不通知 —"
   },
   "webhooks": {

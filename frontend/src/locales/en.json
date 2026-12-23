@@ -633,7 +633,7 @@
     "deleted": "Deleted",
     "template": "Message Template (optional)",
     "templatePlaceholder": "Leave empty for default. Variables: {time} {project} {tag} {status} {image} {target} {mode}",
-    "templateHint": "Leave empty to use the default English template. A template containing Chinese text outputs status and mode values in Chinese.",
+    "templateHint": "Templates containing Chinese output Chinese, English templates output English; empty or placeholder-only templates use the configured default language (English by default).",
     "noNotify": "— No notification —"
   },
   "webhooks": {

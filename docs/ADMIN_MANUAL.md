@@ -154,13 +154,14 @@ DISPLAY_TIMEZONE=UTC        # UI display and scheduled-input conversion; empty =
 LOG_DIR=/data/logs          # Daily-rotated app.log / access.log / error.log
 LOG_RETENTION_DAYS=90       # Number of daily files to keep
 LOG_TO_STDOUT=true          # Keep console output alongside log files
+NOTIFY_DEFAULT_LANG=en      # Default notification language for empty or placeholder-only templates (en | zh)
 ```
 
 Timestamps and `scheduled_at` are stored and compared in UTC. `DISPLAY_TIMEZONE` only controls frontend display and scheduled-input conversion: the shipped `config/app.env` sets it to `UTC`, while an empty value uses the browser's local timezone. Server-side scheduling does not read `TZ`.
 
 File logs rotate at UTC midnight into `app.log`, `access.log` and `error.log` under `LOG_DIR` (the `cd_data` volume mounted at `/data`), keeping `LOG_RETENTION_DAYS` daily files; console output stays enabled when `LOG_TO_STDOUT=true`. If `LOG_DIR` is not writable, file logging is skipped and console output remains.
 
-Bot notifications and alerts use the language of the configured template: a template containing Chinese text produces Chinese messages, while an English or empty template produces English messages. See `USER_MANUAL.md` §5 and §7.3 for the alert and Bot template variable lists.
+Bot notifications and alerts follow the configured template language: a template containing Chinese text produces Chinese messages, an English template produces English messages, and an empty or placeholder-only template uses `NOTIFY_DEFAULT_LANG` (`en` by default). See `USER_MANUAL.md` §5 and §7.3 for the alert and Bot template variable lists.
 
 ### 2.3 Joint Deployment (sharing Devops-Glue's Docker Compose / `.env`)
 
@@ -177,6 +178,7 @@ Devops-Glue's `docker-compose.yml` ships a built-in `devops-cd` section (`build:
 | `CD_API_TOKEN` | must be identical on both sides: CD validates the inbound Bearer, Glue presents it when pulling deploy-logs |
 | `DISPLAY_TIMEZONE` | optional CD override for UI display and scheduled-input conversion; scheduling and storage remain UTC |
 | `LOG_DIR / LOG_RETENTION_DAYS / LOG_TO_STDOUT` | optional CD overrides for the daily-rotated log directory, retention in days (default 90) and console output |
+| `NOTIFY_DEFAULT_LANG` | optional CD override for the default notification language when the template has no literal text (`en` default, or `zh`) |
 
 **Glue-only keys, silently ignored by CD**: `DB_ROOT_PASS / CD_BASE_URL / TRUSTED_PROXY_HOPS`.
 

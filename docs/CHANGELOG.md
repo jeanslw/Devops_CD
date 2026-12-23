@@ -6,6 +6,7 @@
   - Daily-rotated application, access and error log files, with configurable retention and console output.
   - Bot name, type, webhook URL and message template can be edited; user manuals list Bot and alert template variables.
   - Built-in resource labels and API hints resolve through translation keys, with added notification and alert strings.
+  - Notification output language is configurable through `NOTIFY_DEFAULT_LANG` (English by default) for empty or placeholder-only templates.
 - **Changed**
   - Deploy, alert and approval notifications follow the Bot template language: Chinese templates produce Chinese messages, English or empty templates produce English; each alert sends one message.
   - CI build errors now preserve upstream status codes and diagnostic parameters in responses shown by the UI.

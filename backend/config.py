@@ -101,6 +101,16 @@ class Settings(BaseSettings):
     dingtalk_secret: str = ""
     log_truncate_chars: int = 20000
     notify_truncate_chars: int = 200
+    notify_default_lang: str = "en"
+
+    @field_validator("notify_default_lang", mode="after")
+    @classmethod
+    def _validate_notify_default_lang(cls, v: str) -> str:
+        """NOTIFY_DEFAULT_LANG 白名单校验:忽略大小写与首尾空格,取值 en 或 zh"""
+        lang = (v or "").strip().lower() or "en"
+        if lang not in ("en", "zh"):
+            raise ValueError(f"NOTIFY_DEFAULT_LANG must be en or zh; got {v!r}")
+        return lang
 
     # ── 镜像仓库同步(可选)──
     registry_sync_interval: int = 30  # 分钟,0 关闭

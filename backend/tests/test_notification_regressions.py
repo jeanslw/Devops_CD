@@ -37,6 +37,7 @@ from backend.services import alert_service  # noqa: E402
 from backend.services.notification import (  # noqa: E402
     ALERT_TEMPLATE_FIELDS,
     BOT_TEMPLATE_FIELDS,
+    detect_template_lang,
     is_valid_template,
     notify_deploy,
     render_template,
@@ -534,6 +535,47 @@ class TestEventRoutePermissions(NotificationTestCase):
             checker(user={"role": "dev", "permissions": ["cd.webhook"]})
         self.assertEqual(ctx.exception.status_code, 403)
         self.assertIsNotNone(checker(user={"role": "dev", "permissions": ["*"]}))
+
+
+class TestNotificationDefaultLang(NotificationTestCase):
+    def setUp(self):
+        super().setUp()
+        self._orig_lang = settings.notify_default_lang
+
+    def tearDown(self):
+        settings.notify_default_lang = self._orig_lang
+        super().tearDown()
+
+    def test_default_lang_en_for_empty_and_placeholder_only_templates(self):
+        settings.notify_default_lang = "en"
+        self.assertEqual(detect_template_lang(""), "en")
+        self.assertEqual(detect_template_lang("{project}/{tag}"), "en")
+        bot_id = self._add_bot(template="")
+        with patch("backend.services.notification.send_webhook", return_value=True) as send:
+            notify_deploy(self.db, bot_id, "v1", "proj", "image:latest", "✅ Success", "ssh", ["srv"])
+        self.assertIn("Deploy Notification", send.call_args.args[1])
+
+    def test_configured_zh_for_empty_and_placeholder_only_templates(self):
+        settings.notify_default_lang = "zh"
+        self.assertEqual(detect_template_lang(""), "zh")
+        self.assertEqual(detect_template_lang("{project}/{tag}"), "zh")
+        bot_id = self._add_bot(template="")
+        with patch("backend.services.notification.send_webhook", return_value=True) as send:
+            notify_deploy(self.db, bot_id, "v1", "proj", "image:latest", "✅ Success", "ssh", ["srv"])
+        self.assertIn("部署通知", send.call_args.args[1])
+        self.assertIn("✅ 部署成功", send.call_args.args[1])
+
+    def test_literal_template_wins_over_default_lang(self):
+        settings.notify_default_lang = "zh"
+        en_bot = self._add_bot(template="[Deploy Notification] {status}", name="en-bot")
+        zh_bot = self._add_bot(template="[部署通知] {status}", name="zh-bot")
+        with patch("backend.services.notification.send_webhook", return_value=True) as send:
+            notify_deploy(self.db, en_bot, "v1", "proj", "image:latest", "✅ Success", "ssh", ["srv"])
+            self.assertIn("Deploy Notification", send.call_args.args[1])
+            self.assertIn("✅ Success", send.call_args.args[1])
+            notify_deploy(self.db, zh_bot, "v1", "proj", "image:latest", "✅ Success", "ssh", ["srv"])
+            self.assertIn("部署通知", send.call_args.args[1])
+            self.assertIn("✅ 部署成功", send.call_args.args[1])
 
 
 class TestBotEdit(NotificationTestCase):

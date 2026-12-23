@@ -141,7 +141,7 @@ An alert rule's `template` is optional; leave it empty for the default message. 
 | `{entity}` | Entity label |
 | `{metric}` | Metric name |
 
-`{resource_name}` and `{type_name}` follow the template language: a template containing Chinese text produces Chinese names, otherwise English.
+`{resource_name}` and `{type_name}` follow the template language: a template containing Chinese text produces Chinese names, an English template produces English names, and an empty or placeholder-only template uses `NOTIFY_DEFAULT_LANG` (`en` by default).
 
 ## 6. CI Build Management
 
@@ -212,7 +212,7 @@ Custom Bot templates support the following placeholders (also shown in the Bot f
 | `{target}` | Deploy target list |
 | `{mode}` | Deploy mode |
 
-A template containing Chinese text outputs `{status}` and `{mode}` in Chinese; an English or empty template outputs English.
+A template containing Chinese text outputs `{status}` and `{mode}` in Chinese; an English template outputs English; an empty or placeholder-only template uses `NOTIFY_DEFAULT_LANG` (`en` by default).
 
 ### 7.4 Event Browsing & Actions
 

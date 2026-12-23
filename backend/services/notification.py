@@ -15,11 +15,16 @@ from backend.config import settings
 
 _ALLOWED_WEBHOOK_DOMAINS = ["oapi.dingtalk.com", "qyapi.weixin.qq.com", "open.feishu.cn", "api.feishu.cn"]
 _CJK_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+_PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
+_TEXT_RE = re.compile(r"\w")
 
 
 def detect_template_lang(template: str) -> str:
-    """Return zh when the template contains CJK characters, otherwise en."""
-    return "zh" if _CJK_RE.search(template or "") else "en"
+    """Return zh for CJK templates, en for English templates, default for templates without literals."""
+    text = _PLACEHOLDER_RE.sub("", template or "")
+    if not _TEXT_RE.search(text):
+        return settings.notify_default_lang
+    return "zh" if _CJK_RE.search(text) else "en"
 
 
 def bot_lang(db, bot_id: int) -> str:

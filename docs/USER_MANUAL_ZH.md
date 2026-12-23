@@ -141,7 +141,7 @@ ps aux | wc -l
 | `{entity}` | 实体标签 |
 | `{metric}` | 指标名 |
 
-`{resource_name}` 与 `{type_name}` 随模板语言输出：模板含中文时输出中文，否则输出英文。
+`{resource_name}` 与 `{type_name}` 随模板语言输出：模板含中文时输出中文，含英文文案时输出英文，空模板或仅含占位符时按 `NOTIFY_DEFAULT_LANG` 输出（默认英文）。
 
 ## 6. CI 构建管理
 
@@ -212,7 +212,7 @@ ps aux | wc -l
 | `{target}` | 部署目标列表 |
 | `{mode}` | 部署模式 |
 
-模板含中文时，`{status}` 与 `{mode}` 输出中文；英文模板或空模板输出英文。
+模板含中文时，`{status}` 与 `{mode}` 输出中文；含英文文案时输出英文；空模板或仅含占位符时按 `NOTIFY_DEFAULT_LANG` 输出（默认英文）。
 
 ### 7.4 事件浏览与操作
 

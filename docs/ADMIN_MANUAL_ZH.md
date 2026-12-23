@@ -152,13 +152,14 @@ DISPLAY_TIMEZONE=UTC        # 前端展示与定时输入换算；留空 = 浏�
 LOG_DIR=/data/logs          # 按天轮转的 app.log / access.log / error.log 目录
 LOG_RETENTION_DAYS=90       # 保留的每日日志文件数
 LOG_TO_STDOUT=true          # 写文件的同时保留控制台输出
+NOTIFY_DEFAULT_LANG=en      # 空模板或仅含占位符模板的默认通知语言（en | zh）
 ```
 
 时间戳与 `scheduled_at` 均按 UTC 存储和比较。`DISPLAY_TIMEZONE` 只控制前端展示与定时输入换算：随镜像的 `config/app.env` 设置为 `UTC`，留空则使用浏览器本地时区。服务端调度不读取 `TZ`。
 
 文件日志按 UTC 午夜在 `LOG_DIR`（`cd_data` 卷挂载于 `/data`）下轮转生成 `app.log`、`access.log`、`error.log`，保留 `LOG_RETENTION_DAYS` 天的文件；`LOG_TO_STDOUT=true` 时同时保留控制台输出。`LOG_DIR` 不可写时跳过文件日志，仅保留控制台输出。
 
-Bot 通知与告警按配置的模板语言输出：模板含中文时输出中文，英文模板或空模板输出英文。告警模板与 Bot 模板的完整变量清单见 `USER_MANUAL_ZH.md` 第 5 节与第 7.3 节。
+Bot 通知与告警按配置的模板语言输出：模板含中文时输出中文，含英文文案时输出英文，空模板或仅含占位符的模板使用 `NOTIFY_DEFAULT_LANG`（默认 `en`）。告警模板与 Bot 模板的完整变量清单见 `USER_MANUAL_ZH.md` 第 5 节与第 7.3 节。
 
 ### 2.3 联合部署（与 Devops-Glue 共用 Docker Compose / `.env`）
 
@@ -175,6 +176,7 @@ Devops-Glue 的 `docker-compose.yml` 内置 `devops-cd` 段（`build: ../devops_
 | `CD_API_TOKEN` | 两端必须同值：CD 校验入站 Bearer，Glue 拉取 deploy-logs 时携带 |
 | `DISPLAY_TIMEZONE` | 可选的 CD 覆盖项，仅影响界面展示与定时输入换算；调度与存储仍使用 UTC |
 | `LOG_DIR / LOG_RETENTION_DAYS / LOG_TO_STDOUT` | 可选的 CD 覆盖项，分别控制按天轮转日志目录、保留天数（默认 90）与控制台输出 |
+| `NOTIFY_DEFAULT_LANG` | 可选的 CD 覆盖项，控制空模板或仅含占位符模板的默认通知语言（`en` 默认，或 `zh`） |
 
 **Glue 专属键，CD 自动忽略**：`DB_ROOT_PASS / CD_BASE_URL / TRUSTED_PROXY_HOPS`。
 
