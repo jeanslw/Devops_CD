@@ -135,7 +135,7 @@ import { localInputToUtc } from '@/utils/time.js'
 
 const route = useRoute()
 const auth = useAuth()
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const { toast } = useToast()
 const { projects, selectedProject, pipelineData, pipelineLoading, tagState, selectedTag, output, loading, loadProjects, changeProject, changeTagPage, stream, cancelDeploy, rollbackStream } = useDeploy()
 const {
@@ -201,8 +201,7 @@ async function doDeploy() {
     health_cmd: healthCmd.value.trim(),
     deploy_note: deployNote.value,
     scheduled_at: localInputToUtc(schedule.value),
-    bot_id: parseInt(botId.value) || 0,
-    lang: locale.value
+    bot_id: parseInt(botId.value) || 0
   }
 
   const success = await stream('/api/deploy-stream', body, {
@@ -216,7 +215,7 @@ async function doRollback() {
   if (!selectedProject.value) return toast(t('deploy.selectServerFirst'), false)
   if (!selectedTag.value) return toast(t('deploy.noTag'), false)
   if (!await confirm({ text: t('deploy.rollbackToTagConfirm', { project: selectedProject.value, tag: selectedTag.value }), danger: true })) return
-  await rollbackStream(selectedProject.value, locale.value, 'compose', selectedTag.value, deployNote.value, {
+  await rollbackStream(selectedProject.value, 'compose', selectedTag.value, deployNote.value, {
     initialMsg: '',
     onEnd: (ok) => toast(ok ? t('deploy.rollbackSuccess') : t('deploy.rollbackFailed'), ok),
     onError: () => toast(t('deploy.rollbackFailed'), false),

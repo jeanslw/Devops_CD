@@ -130,7 +130,7 @@ import { localInputToUtc } from '@/utils/time.js'
 
 const route = useRoute()
 const auth = useAuth()
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const { toast } = useToast()
 const { showError } = useError()
 const { projects, selectedProject, pipelineData, pipelineLoading, tagState, selectedTag, output, loading, loadProjects, loadPipeline, changeProject, changeTagPage, stream, cancelDeploy } = useDeploy()
@@ -197,8 +197,7 @@ async function doDeploy() {
     health_cmd: healthCmd.value.trim(),
     deploy_note: deployNote.value,
     scheduled_at: localInputToUtc(schedule.value),
-    bot_id: parseInt(botId.value) || 0,
-    lang: locale.value
+    bot_id: parseInt(botId.value) || 0
   }
 
   const success = await stream('/api/deploy-stream', body, {

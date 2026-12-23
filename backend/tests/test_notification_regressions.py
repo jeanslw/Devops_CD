@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -69,17 +70,16 @@ class NotificationTestCase(unittest.TestCase):
         Database._tables_ensured = True
         alert_service._cooldowns.clear()
         alert_service._durations.clear()
-        alert_service._pending_langs.clear()
         alert_service._retry_not_before.clear()
 
     def tearDown(self):
         self._tmp.cleanup()
 
-    def _add_bot(self, template="", bot_type="custom"):
+    def _add_bot(self, template="", bot_type="custom", name="bot"):
         with self.db.conn() as conn:
             cur = conn.execute(
                 "INSERT INTO cd_bots (name, type, webhook_url, template) VALUES (?,?,?,?)",
-                ("bot", bot_type, "https://hooks.example.test/notify", template),
+                (name, bot_type, "https://hooks.example.test/notify", template),
             )
             return cur.lastrowid
 
@@ -201,14 +201,39 @@ class TestTemplateHandling(NotificationTestCase):
     def test_deploy_notification_falls_back_on_invalid_template(self):
         bot_id = self._add_bot(template="{")
         with patch("backend.services.notification.send_webhook", return_value=True) as send:
-            notify_deploy(self.db, bot_id, "v1", "proj", "image:latest", "✅ Success", "ssh", ["srv"], "en")
+            notify_deploy(self.db, bot_id, "v1", "proj", "image:latest", "✅ Success", "ssh", ["srv"])
         self.assertIn("Deploy Notification", send.call_args.args[1])
 
     def test_deploy_notification_uses_valid_template(self):
         bot_id = self._add_bot(template="{project}/{tag}")
         with patch("backend.services.notification.send_webhook", return_value=True) as send:
-            notify_deploy(self.db, bot_id, "v1", "proj", "image:latest", "✅ Success", "ssh", ["srv"], "en")
+            notify_deploy(self.db, bot_id, "v1", "proj", "image:latest", "✅ Success", "ssh", ["srv"])
         self.assertEqual(send.call_args.args[1], "proj/v1")
+
+    def test_deploy_notification_follows_bot_template_language(self):
+        en_bot = self._add_bot(template="", name="en-bot")
+        zh_bot = self._add_bot(template="[{time}] [部署通知] 版本：{tag} 状态：{status} 模式：{mode}", name="zh-bot")
+        with patch("backend.services.notification.send_webhook", return_value=True) as send:
+            notify_deploy(self.db, en_bot, "v1", "proj", "image:latest", "✅ Success", "ssh", ["srv"])
+            self.assertIn("Deploy Notification", send.call_args.args[1])
+            notify_deploy(self.db, zh_bot, "v1", "proj", "image:latest", "✅ Success", "remote", ["srv"])
+            self.assertIn("部署通知", send.call_args.args[1])
+            self.assertIn("✅ 部署成功", send.call_args.args[1])
+            self.assertIn("远程部署", send.call_args.args[1])
+
+    def test_approval_notification_follows_bot_template_language(self):
+        from backend.services import approval_service
+
+        en_bot = self._add_bot(template="", name="en-bot")
+        zh_bot = self._add_bot(template="[审批通知]", name="zh-bot")
+        rule_en = {"notify_bot_id": en_bot}
+        rule_zh = {"notify_bot_id": zh_bot}
+        approval = {"project": "proj", "tag": "v1"}
+        with patch("backend.services.notification.send_webhook", return_value=True) as send:
+            approval_service._notify_result(self.db, rule_zh, approval, "rejected", approver="alice", note="no")
+            self.assertIn("审批驳回", send.call_args.args[1])
+            approval_service._notify_result(self.db, rule_en, approval, "rejected", approver="alice", note="no")
+            self.assertIn("Approval Rejected", send.call_args.args[1])
 
 
 class TestWebhookReceive(NotificationTestCase):
@@ -347,8 +372,21 @@ class TestWebhookForward(NotificationTestCase):
 
 
 class TestAlertDelivery(NotificationTestCase):
-    def _seed_alert(self, template=""):
-        bot_id = self._add_bot()
+    def test_resource_type_options_match_alert_resource_names(self):
+        opts = alert_service.resource_type_options()
+        self.assertEqual([o["value"] for o in opts["system"]], ["cpu", "memory", "disk"])
+        self.assertEqual(
+            [o["value"] for o in opts["app"]],
+            ["pod_cpu", "pod_memory", "docker_cpu", "docker_memory", "process_cpu", "process_memory"],
+        )
+        for group in ("system", "app"):
+            for option in opts[group]:
+                value = option["value"]
+                self.assertEqual(option["label_en"], alert_service._RESOURCE_NAMES["en"][value])
+                self.assertEqual(option["label_zh"], alert_service._RESOURCE_NAMES["zh"][value])
+
+    def _seed_alert(self, template="", bot_template=""):
+        bot_id = self._add_bot(template=bot_template)
         with self.db.conn() as conn:
             conn.execute(
                 "INSERT INTO cd_servers (name, host, type) VALUES (?,?,?)",
@@ -372,67 +410,83 @@ class TestAlertDelivery(NotificationTestCase):
         with patch.object(alert_service, "collect_alert_metrics", return_value=payload):
             alert_service._check_one(self.db, self.rule)
 
-    def test_both_languages_succeeded_sets_cooldown(self):
+    def test_default_template_sends_english_alert_and_sets_cooldown(self):
         self._seed_alert()
-        with patch.object(alert_service, "send_webhook", return_value=True) as send:
-            self._check()
-        self.assertEqual(send.call_count, 2)
-        key = alert_service._track_key(1, 1, "")
-        self.assertIn(key, alert_service._cooldowns)
-        self.assertNotIn(key, alert_service._durations)
-        self.assertNotIn(key, alert_service._pending_langs)
-
-    def test_both_languages_failed_keeps_duration_and_backs_off(self):
-        self._seed_alert()
-        with patch.object(alert_service, "send_webhook", return_value=False) as send:
-            self._check()
-            self.assertEqual(send.call_count, 2)
-            key = alert_service._track_key(1, 1, "")
-            self.assertNotIn(key, alert_service._cooldowns)
-            self.assertIn(key, alert_service._durations)
-            self.assertEqual(alert_service._pending_langs[key], {"zh", "en"})
-            self._check()
-            self.assertEqual(send.call_count, 2)
-
-    def test_only_failed_language_is_retried(self):
-        self._seed_alert()
-        with patch.object(alert_service, "send_webhook", side_effect=lambda url, msg, bot_type="": "资源告警" in msg):
-            self._check()
-        key = alert_service._track_key(1, 1, "")
-        self.assertEqual(alert_service._pending_langs[key], {"en"})
-        self.assertNotIn(key, alert_service._cooldowns)
-
-        alert_service._retry_not_before.clear()
         with patch.object(alert_service, "send_webhook", return_value=True) as send:
             self._check()
         self.assertEqual(send.call_count, 1)
         self.assertIn("Resource Alert", send.call_args.args[1])
+        key = alert_service._track_key(1, 1, "")
         self.assertIn(key, alert_service._cooldowns)
-        self.assertNotIn(key, alert_service._pending_langs)
+        self.assertNotIn(key, alert_service._durations)
+        self.assertNotIn(key, alert_service._retry_not_before)
+
+    def test_chinese_bot_template_sends_chinese_alert(self):
+        self._seed_alert(bot_template="[资源告警] {resource_name} {value}%")
+        self.result = {"resource": "memory", "value": 91, "entity_label": ""}
+        with patch.object(alert_service, "send_webhook", return_value=True) as send:
+            self._check()
+        self.assertEqual(send.call_count, 1)
+        self.assertIn("内存", send.call_args.args[1])
+
+    def test_chinese_rule_template_overrides_english_bot(self):
+        self._seed_alert(template="[资源告警] {resource_name}", bot_template="[Resource Alert] {resource_name}")
+        with patch.object(alert_service, "send_webhook", return_value=True) as send:
+            self._check()
+        self.assertEqual(send.call_count, 1)
+        self.assertIn("资源告警", send.call_args.args[1])
+
+    def test_send_failure_keeps_duration_and_backs_off(self):
+        self._seed_alert()
+        with patch.object(alert_service, "send_webhook", return_value=False) as send:
+            self._check()
+            self.assertEqual(send.call_count, 1)
+            key = alert_service._track_key(1, 1, "")
+            self.assertNotIn(key, alert_service._cooldowns)
+            self.assertIn(key, alert_service._durations)
+            self.assertIn(key, alert_service._retry_not_before)
+            self._check()
+            self.assertEqual(send.call_count, 1)
 
     def test_recovery_clears_retry_state(self):
         self._seed_alert()
         with patch.object(alert_service, "send_webhook", return_value=False):
             self._check()
         key = alert_service._track_key(1, 1, "")
-        self.assertIn(key, alert_service._pending_langs)
+        self.assertIn(key, alert_service._retry_not_before)
 
         self._check(results=[])
-        self.assertNotIn(key, alert_service._pending_langs)
         self.assertNotIn(key, alert_service._durations)
         self.assertNotIn(key, alert_service._retry_not_before)
 
         with patch.object(alert_service, "send_webhook", return_value=True) as send:
             self._check()
-        self.assertEqual(send.call_count, 2)
+        self.assertEqual(send.call_count, 1)
+
+    def test_recovered_entity_restarts_duration_while_other_entity_exceeded(self):
+        self._seed_alert()
+        self.rule["duration_minutes"] = 10
+        pod_a = {"resource": "pod_cpu", "value": 91, "entity_label": "pod-a"}
+        pod_b = {"resource": "pod_cpu", "value": 92, "entity_label": "pod-b"}
+        self._check(results=[pod_a, pod_b])
+
+        key_a = alert_service._track_key(1, 1, "pod-a")
+        alert_service._durations[key_a] = time.time() - 700
+
+        with patch.object(alert_service, "send_webhook", return_value=True):
+            self._check(results=[pod_b])
+        self.assertNotIn(key_a, alert_service._durations)
+
+        with patch.object(alert_service, "send_webhook", return_value=True) as send:
+            self._check(results=[pod_a])
+        self.assertEqual(send.call_count, 0)
 
     def test_invalid_alert_template_falls_back_to_default(self):
         self._seed_alert(template="{")
         with patch.object(alert_service, "send_webhook", return_value=True) as send:
             self._check()
-        self.assertEqual(send.call_count, 2)
-        self.assertIn("资源告警", send.call_args_list[0].args[1])
-        self.assertIn("Resource Alert", send.call_args_list[1].args[1])
+        self.assertEqual(send.call_count, 1)
+        self.assertIn("Resource Alert", send.call_args.args[1])
 
     def test_check_all_rules_isolates_failing_rule(self):
         with self.db.conn() as conn:
@@ -480,6 +534,77 @@ class TestEventRoutePermissions(NotificationTestCase):
             checker(user={"role": "dev", "permissions": ["cd.webhook"]})
         self.assertEqual(ctx.exception.status_code, 403)
         self.assertIsNotNone(checker(user={"role": "dev", "permissions": ["*"]}))
+
+
+class TestBotEdit(NotificationTestCase):
+    def test_get_bot_returns_full_configuration(self):
+        bot_id = self._add_bot(template="[部署通知] {project}")
+        row = bots_router.get_bot(bot_id, self.db, {"username": "admin"})
+        self.assertEqual(row["id"], bot_id)
+        self.assertEqual(row["webhook_url"], "https://hooks.example.test/notify")
+        self.assertEqual(row["template"], "[部署通知] {project}")
+
+    def test_get_bot_not_found(self):
+        with self.assertRaises(NotFoundError):
+            bots_router.get_bot(999, self.db, {"username": "admin"})
+
+    def test_update_bot_updates_all_fields(self):
+        bot_id = self._add_bot(template="")
+        req = BotRequest(
+            name="updated",
+            type="dingtalk",
+            webhook_url="https://hooks.example.test/updated",
+            template="[部署通知] {project}",
+        )
+        result = bots_router.update_bot(bot_id, req, self.db, {"username": "admin"})
+        self.assertEqual(result["message_key"], "bots.updated")
+        row = bots_router.get_bot(bot_id, self.db, {"username": "admin"})
+        self.assertEqual(row["name"], "updated")
+        self.assertEqual(row["type"], "dingtalk")
+        self.assertEqual(row["webhook_url"], "https://hooks.example.test/updated")
+        self.assertEqual(row["template"], "[部署通知] {project}")
+
+    def test_update_bot_rejects_invalid_template(self):
+        bot_id = self._add_bot(template="")
+        req = BotRequest(name="bot", webhook_url="https://hooks.example.test/notify", template="{")
+        with self.assertRaises(ValidationError):
+            bots_router.update_bot(bot_id, req, self.db, {"username": "admin"})
+
+    def test_update_bot_not_found(self):
+        req = BotRequest(name="bot", webhook_url="https://hooks.example.test/notify")
+        with self.assertRaises(NotFoundError):
+            bots_router.update_bot(999, req, self.db, {"username": "admin"})
+
+    def test_add_and_update_bot_duplicate_name_raise_conflict(self):
+        first = self._add_bot(name="first")
+        self._add_bot(name="second", template="")
+        with self.assertRaises(ConflictError):
+            bots_router.add_bot(
+                BotRequest(name="first", webhook_url="https://hooks.example.test/notify"),
+                self.db,
+                {"username": "admin"},
+            )
+        with self.assertRaises(ConflictError):
+            bots_router.update_bot(
+                first + 1,
+                BotRequest(name="first", webhook_url="https://hooks.example.test/notify"),
+                self.db,
+                {"username": "admin"},
+            )
+
+    def test_get_and_update_bot_require_notification_manage(self):
+        for method in ("GET", "PUT"):
+            route = next(
+                r
+                for r in bots_router.router.routes
+                if getattr(r, "path", "") == "/api/bots/{bid}" and method in getattr(r, "methods", set())
+            )
+            checkers = [d.call for d in route.dependant.dependencies if getattr(d.call, "__name__", "") == "checker"]
+            self.assertEqual(len(checkers), 1)
+            with self.assertRaises(HTTPException) as ctx:
+                checkers[0](user={"role": "dev", "permissions": ["cd.deploy"]})
+            self.assertEqual(ctx.exception.status_code, 403)
+            self.assertIsNotNone(checkers[0](user={"role": "dev", "permissions": ["cd.notification-manage"]}))
 
 
 if __name__ == "__main__":

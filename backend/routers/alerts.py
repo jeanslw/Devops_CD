@@ -7,6 +7,7 @@ from backend.auth import get_db, require_perm, verify_token
 from backend.database import Database
 from backend.exceptions import NotFoundError, ValidationError
 from backend.responses import ok
+from backend.services.alert_service import resource_type_options
 from backend.services.notification import ALERT_TEMPLATE_FIELDS, is_valid_template
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
@@ -150,19 +151,7 @@ def list_resource_types(
         custom.append(group)
 
     return {
-        "system": [
-            {"value": "cpu", "label_en": "CPU", "label_zh": "CPU"},
-            {"value": "memory", "label_en": "Memory", "label_zh": "内存"},
-            {"value": "disk", "label_en": "Disk", "label_zh": "硬盘"},
-        ],
-        "app": [
-            {"value": "pod_cpu", "label_en": "Pod CPU", "label_zh": "Pod CPU"},
-            {"value": "pod_memory", "label_en": "Pod Memory", "label_zh": "Pod 内存"},
-            {"value": "docker_cpu", "label_en": "Container CPU", "label_zh": "容器 CPU"},
-            {"value": "docker_memory", "label_en": "Container Memory", "label_zh": "容器 内存"},
-            {"value": "process_cpu", "label_en": "Process CPU", "label_zh": "进程 CPU"},
-            {"value": "process_memory", "label_en": "Process Memory", "label_zh": "进程 内存"},
-        ],
+        **resource_type_options(),
         "custom": custom,
     }
 

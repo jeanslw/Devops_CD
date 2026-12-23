@@ -59,7 +59,6 @@ class DeployRequest(BaseModel):
     health_cmd: str = ""
     scheduled_at: str = ""
     bot_id: int = 0
-    lang: str = "en"
 
 
 class CancelRequest(BaseModel):
@@ -74,7 +73,6 @@ class RollbackRequest(BaseModel):
     tag: str = ""
     deploy_note: str = ""
     bot_id: int = 0
-    lang: str = "en"
 
 
 class BuildTriggerRequest(BaseModel):

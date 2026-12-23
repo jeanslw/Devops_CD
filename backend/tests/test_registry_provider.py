@@ -11,7 +11,8 @@
         * 经 Glue /api/registry/* 代理(cd-service token)
         * tags 列表映射为 artifacts(digest 等能力字段留空)
         * Glue 2.11+ tags 端点分页信封({items,total_pages})按页遍历取全量;裸数组(旧契约)原样兼容
-        * 404 仓库不存在 → 空列表(容错);401/403 → 权限错误;其他 → RegistryUnavailableError
+        * 404 仓库不存在 → RegistryUnavailableError(避免同步把空清单当成删除信号);401/403 → 权限错误;其他 → RegistryUnavailableError
+        * 多段仓库短名(team/app)双重编码为 team%252Fapp,匹配 Glue 单段路由
         * 漏洞扫描接口固定不可用(get_scan_report=None / trigger_scan=False)
     - get_registry_provider() 工厂:契约类型 registry → RegistryV2Provider,否则 HarborClient
 
@@ -349,9 +350,17 @@ class TestRegistryV2Provider(unittest.TestCase):
         arts = self.provider.list_artifacts("a/b")
         self.assertEqual([a["tag"] for a in arts], ["v1", "v2"])
 
-    def test_missing_repo_returns_empty(self):
+    def test_missing_repo_raises_unavailable(self):
         self.ci.get_json.side_effect = CiClientError("404", status_code=404)
-        self.assertEqual(self.provider.list_artifacts("missing/repo"), [])
+        with self.assertRaises(RegistryUnavailableError):
+            self.provider.list_artifacts("missing/repo")
+
+    def test_multi_segment_repo_is_double_encoded(self):
+        self.ci.get_json.return_value = []
+        self.provider.list_artifacts("mycode/team/app")
+        path = self.ci.get_json.call_args.args[0]
+        self.assertIn("/api/registry/mycode/repositories/team%252Fapp/tags", path)
+        self.assertNotIn("/repositories/team/app/", path)
 
     def test_permission_denied_raises(self):
         for status in (401, 403):
@@ -418,6 +427,18 @@ class TestHarborClient(unittest.TestCase):
         self.ci.get_json.side_effect = CiClientError("401", status_code=401)
         with self.assertRaises(RegistryPermissionDeniedError):
             self.provider.list_artifacts("mycode/static")
+
+    def test_multi_segment_repo_is_double_encoded(self):
+        self.ci.get_json.return_value = []
+        self.provider.list_artifacts("mycode/team/app")
+        path = self.ci.get_json.call_args.args[0]
+        self.assertIn("/api/harbor/mycode/repositories/team%252Fapp/tags", path)
+        self.assertNotIn("/repositories/team/app/", path)
+
+    def test_missing_repo_raises_unavailable(self):
+        self.ci.get_json.side_effect = CiClientError("404", status_code=404)
+        with self.assertRaises(RegistryUnavailableError):
+            self.provider.list_artifacts("mycode/team/app")
 
 
 class TestRegistryProviderFactory(unittest.TestCase):

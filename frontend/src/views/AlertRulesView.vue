@@ -15,13 +15,13 @@
       </select>
       <select v-model="form.resource_type">
         <template v-for="r in resourceOptions" :key="r.value">
-          <optgroup v-if="r.children && r.children.length" :label="locale === 'zh' ? r.label_zh : r.label_en">
+          <optgroup v-if="r.children && r.children.length" :label="r.label_en">
             <option v-for="c in r.children" :key="c.value" :value="c.value">
-              {{ locale === 'zh' ? c.label_zh : c.label_en }}
+              {{ c.label_en }}
             </option>
           </optgroup>
           <option v-else :value="r.value">
-            {{ locale === 'zh' ? r.label_zh : r.label_en }}
+            {{ resourceLabel(r) }}
           </option>
         </template>
       </select>
@@ -115,6 +115,17 @@ const auth = useAuth()
 const { t, locale } = useI18n()
 const { toast } = useToast()
 
+const BUILTIN_RESOURCES = [
+  'cpu', 'memory', 'disk', 'pod_cpu', 'pod_memory',
+  'docker_cpu', 'docker_memory', 'process_cpu', 'process_memory'
+]
+
+function resourceLabel(r) {
+  return BUILTIN_RESOURCES.includes(r.value)
+    ? t(`alerts.resource.${r.value}`)
+    : (locale.value === 'zh' ? r.label_zh : r.label_en)
+}
+
 // 只读用户仅查看规则列表,写操作(新建/编辑/删除/立即检测)需告警配置权限
 const canWrite = computed(() => auth.canMonitorAlert())
 
@@ -187,6 +198,7 @@ function onTargetChange() {
 }
 
 function getResourceLabel(type) {
+  if (BUILTIN_RESOURCES.includes(type)) return t(`alerts.resource.${type}`)
   const all = [
     ...(resourceTypes.value.system || []),
     ...(resourceTypes.value.app || []),

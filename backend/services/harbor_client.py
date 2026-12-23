@@ -10,6 +10,7 @@ from backend.services.registry_provider import (
     HarborUnavailableError,
     RegistryPermissionDeniedError,
     RegistryProvider,
+    encode_repo_segment,
     split_repo,
 )
 
@@ -35,7 +36,7 @@ class HarborClient(RegistryProvider):
         return self._base
 
     def _get(self, path: str) -> Any:
-        """GET Glue /api/harbor/* :401/403→权限错误,404→空,其他→不可用"""
+        """GET Glue /api/harbor/* :401/403→权限错误,404/其他→不可用"""
         try:
             return self._ci.get_json(path)
         except CiClientError as e:
@@ -43,7 +44,7 @@ class HarborClient(RegistryProvider):
             if code in (401, 403):
                 raise RegistryPermissionDeniedError(f"Registry access denied (HTTP {code}): {path}")
             if code == 404:
-                return []
+                raise HarborUnavailableError(f"Registry endpoint not found (HTTP 404): {path}") from e
             raise HarborUnavailableError(f"Registry unavailable: {e}") from e
 
     def _post(self, path: str) -> bool:
@@ -72,7 +73,7 @@ class HarborClient(RegistryProvider):
     def list_artifacts(self, repo_full: str) -> list[dict]:
         project, repo = split_repo(repo_full)
         enc_proj = urllib.parse.quote(project, safe="")
-        enc_repo = urllib.parse.quote(repo, safe="")
+        enc_repo = encode_repo_segment(repo)
         tags = self._get(f"/api/harbor/{enc_proj}/repositories/{enc_repo}/tags")
         if not isinstance(tags, list):
             return []
@@ -125,7 +126,7 @@ class HarborClient(RegistryProvider):
     def get_scan_report(self, repo_full: str, tag: str) -> dict | None:
         project, repo = split_repo(repo_full)
         enc_proj = urllib.parse.quote(project, safe="")
-        enc_repo = urllib.parse.quote(repo, safe="")
+        enc_repo = encode_repo_segment(repo)
         enc_tag = urllib.parse.quote(tag, safe="")
         try:
             data = self._get(f"/api/harbor/{enc_proj}/repositories/{enc_repo}/tags/{enc_tag}/scan-report")
@@ -138,6 +139,6 @@ class HarborClient(RegistryProvider):
     def trigger_scan(self, repo_full: str, tag: str) -> bool:
         project, repo = split_repo(repo_full)
         enc_proj = urllib.parse.quote(project, safe="")
-        enc_repo = urllib.parse.quote(repo, safe="")
+        enc_repo = encode_repo_segment(repo)
         enc_tag = urllib.parse.quote(tag, safe="")
         return self._post(f"/api/harbor/{enc_proj}/repositories/{enc_repo}/tags/{enc_tag}/scan")

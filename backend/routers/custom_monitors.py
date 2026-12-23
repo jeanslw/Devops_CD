@@ -311,8 +311,7 @@ def _diagnose_parse(raw: str, metrics: list[dict]) -> dict | None:
         "unmatched_keys": unmatched_keys,
         "hint": (
             "field_key must exactly match the output header (case-sensitive). "
-            "If the header is Chinese (e.g. '已用%'), set field_key to that Chinese text, "
-            "or prepend LANG=C to force English output (e.g. LANG=C df -h)."
+            "Use the exact header text, or prepend LANG=C to force English output (e.g. LANG=C df -h)."
             if unmatched_keys and len(unmatched_keys) == len(configured_keys)
             else ""
         ),

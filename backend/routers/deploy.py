@@ -46,7 +46,6 @@ def deploy(
         server_ids=req.server_ids,
         params=ssh_params(req),
         requester=user.get("username", ""),
-        lang=req.lang,
         scheduled_at=req.scheduled_at,
     )
     if gate:
@@ -78,7 +77,6 @@ def deploy(
             health_cmd=req.health_cmd,
             deploy_note=req.deploy_note,
             bot_id=req.bot_id,
-            lang=req.lang,
             user=user,
         )
     except (ValueError, KeyError, TypeError) as e:
@@ -243,7 +241,6 @@ async def deploy_stream(
         server_ids=req.server_ids,
         params=ssh_params(req),
         requester=user.get("username", ""),
-        lang=req.lang,
         scheduled_at=req.scheduled_at,
     )
     if gate:
@@ -288,7 +285,6 @@ async def deploy_stream(
                 deploy_note=req.deploy_note,
                 bot_id=req.bot_id,
                 callback=log_callback,
-                lang=req.lang,
                 user=user,
             )
             deploy_result = {"success": True, "data": result}

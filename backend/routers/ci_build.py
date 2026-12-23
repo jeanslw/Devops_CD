@@ -1,13 +1,13 @@
 """CI 构建管理路由 - 代理 CI API,CD 前端统一入口"""
 
 import logging
-import traceback
+from typing import NoReturn
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import PlainTextResponse
 
 from backend.auth import require_perm
-from backend.exceptions import ServiceUnavailableError
+from backend.exceptions import AppException, NotFoundError, ServiceUnavailableError, ValidationError
 from backend.models import BuildTriggerRequest
 from backend.services.ci_client import CiClientError, get_ci_client
 from backend.services.ci_service import invalidate_projects_cache
@@ -27,6 +27,28 @@ def _client():
         ) from e
 
 
+def _raise_ci_error(exc: CiClientError) -> NoReturn:
+    """Map upstream status codes to API errors with diagnostic params."""
+    upstream = exc.remote_message or str(exc)
+    params = {"upstream": upstream}
+    status = exc.status_code
+    if status == 400:
+        raise ValidationError(
+            f"CI validation failed: {upstream}", error_key="errors.ci_validation", error_params=params
+        ) from exc
+    if status in (401, 403):
+        raise AppException(
+            f"CI access denied: {upstream}", 403, error_key="errors.ci_permission", error_params=params
+        ) from exc
+    if status == 404:
+        raise NotFoundError(
+            f"CI resource not found: {upstream}", error_key="errors.ci_not_found", error_params=params
+        ) from exc
+    raise ServiceUnavailableError(
+        f"CI upstream error: {upstream}", error_key="errors.ci_upstream_failed", error_params=params
+    ) from exc
+
+
 # ── 项目列表 ──
 @router.get("/projects")
 def list_projects(_user: str = Depends(require_perm("cd.build-manage"))):
@@ -34,10 +56,7 @@ def list_projects(_user: str = Depends(require_perm("cd.build-manage"))):
     try:
         return _client().list_projects()
     except CiClientError as e:
-        logger.error("CI service unavailable", exc_info=e)
-        raise ServiceUnavailableError(
-            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
-        ) from e
+        _raise_ci_error(e)
 
 
 @router.get("/projects/{project:path}/builds")
@@ -46,13 +65,9 @@ def get_builds(project: str, _user: str = Depends(require_perm("cd.build-manage"
     try:
         return _client().get_builds(project)
     except CiClientError as e:
-        logger.error("CI service unavailable", exc_info=e)
-        raise ServiceUnavailableError(
-            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
-        ) from e
+        _raise_ci_error(e)
     except Exception as e:
-        tb = traceback.format_exc()
-        print(f"[ci_build get_builds] {tb}", flush=True)
+        logger.exception("CI get_builds failed")
         raise ServiceUnavailableError(f"{type(e).__name__}: {e}", error_key="errors.ci_service_unavailable") from e
 
 
@@ -65,11 +80,10 @@ def trigger_build(project: str, req: BuildTriggerRequest, _user: dict = Depends(
         ref = req.ref or ""
         variables = req.variables or None
         result = _client().trigger_build(project, ref, variables)
-        # 使首页项目列表缓存(30s)中的 latest_tag / latest_pipeline 立即失效
         invalidate_projects_cache()
         return result
     except CiClientError as e:
-        raise ServiceUnavailableError(f"CI trigger failed: {e}", error_key="errors.ci_trigger_failed") from e
+        _raise_ci_error(e)
 
 
 # ── 构建日志 ──
@@ -80,7 +94,7 @@ def get_build_log(project: str, id: str, _user: str = Depends(require_perm("cd.b
         log = _client().get_build_log(project, id)
         return PlainTextResponse(log)
     except CiClientError as e:
-        raise ServiceUnavailableError(f"CI log fetch failed: {e}", error_key="errors.ci_log_failed") from e
+        _raise_ci_error(e)
 
 
 # ── 流水线日志(Gitea 专属:run id → 全部 job 日志拼接)──
@@ -91,7 +105,7 @@ def get_pipeline_log(project: str, id: str, _user: str = Depends(require_perm("c
         log = _client().get_pipeline_log(project, id)
         return PlainTextResponse(log)
     except CiClientError as e:
-        raise ServiceUnavailableError(f"CI log fetch failed: {e}", error_key="errors.ci_log_failed") from e
+        _raise_ci_error(e)
 
 
 # ── 构建变量 ──
@@ -101,10 +115,7 @@ def get_variables(project: str, _user: str = Depends(require_perm("cd.build-mana
     try:
         return _client().get_variables(project)
     except CiClientError as e:
-        logger.error("CI service unavailable", exc_info=e)
-        raise ServiceUnavailableError(
-            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
-        ) from e
+        _raise_ci_error(e)
 
 
 # ── 分支列表 ──
@@ -117,10 +128,7 @@ def get_branches(project: str, _user: str = Depends(require_perm("cd.build-manag
     try:
         return _client().get_branches(project)
     except CiClientError as e:
-        logger.error("CI service unavailable", exc_info=e)
-        raise ServiceUnavailableError(
-            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
-        ) from e
+        _raise_ci_error(e)
 
 
 # ── ref 候选值(分支 + Tag)──
@@ -134,10 +142,7 @@ def get_refs(project: str, _user: str = Depends(require_perm("cd.build-manage"))
     try:
         return _client().get_refs(project)
     except CiClientError as e:
-        logger.error("CI service unavailable", exc_info=e)
-        raise ServiceUnavailableError(
-            "CI service unavailable. Please contact the administrator", error_key="errors.ci_service_unavailable"
-        ) from e
+        _raise_ci_error(e)
 
 
 # ── 重试 Pipeline(仅 GitLab CI)──
@@ -149,7 +154,7 @@ def retry_pipeline(project: str, id: str, _user: dict = Depends(require_perm("ci
         invalidate_projects_cache()
         return result
     except CiClientError as e:
-        raise ServiceUnavailableError(f"CI retry failed: {e}", error_key="errors.ci_retry_failed") from e
+        _raise_ci_error(e)
 
 
 # ── 取消 Pipeline(仅 GitLab CI)──
@@ -161,7 +166,7 @@ def cancel_pipeline(project: str, id: str, _user: dict = Depends(require_perm("c
         invalidate_projects_cache()
         return result
     except CiClientError as e:
-        raise ServiceUnavailableError(f"CI cancel failed: {e}", error_key="errors.ci_cancel_failed") from e
+        _raise_ci_error(e)
 
 
 # ── 健康检查 ──

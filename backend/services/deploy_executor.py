@@ -39,7 +39,6 @@ _SSH_FIELDS = (
     "health_cmd",
     "deploy_note",
     "bot_id",
-    "lang",
 )
 _K8S_FIELDS = (
     "project",
@@ -59,7 +58,6 @@ _K8S_FIELDS = (
     "use_digest",
     "deploy_note",
     "bot_id",
-    "lang",
 )
 
 
@@ -88,7 +86,6 @@ def ssh_params(req) -> dict:
         "health_cmd": req.health_cmd,
         "deploy_note": req.deploy_note,
         "bot_id": req.bot_id,
-        "lang": req.lang,
     }
 
 
@@ -113,7 +110,6 @@ def k8s_params(req) -> dict:
         "use_digest": req.use_digest,
         "deploy_note": req.deploy_note,
         "bot_id": req.bot_id,
-        "lang": req.lang,
     }
 
 
@@ -161,7 +157,6 @@ def _execute_ssh(db, params: dict, user: dict, callback=None, approval_id: int =
     kwargs.setdefault("health_cmd", "")
     kwargs.setdefault("deploy_note", "")
     kwargs.setdefault("rollback_type", "manual")
-    kwargs.setdefault("lang", "en")
     kwargs["bot_id"] = int(kwargs.get("bot_id") or 0)
 
     result = svc.execute(**kwargs, callback=callback, user=user, approval_id=approval_id)
@@ -198,9 +193,7 @@ def _execute_k8s(db, params: dict, user: dict, callback=None, rollback: bool = F
     )
 
     if not result.get("cancelled"):
-        _notify_k8s(
-            db, req.bot_id, req.tag, project_key, host, req.cd_type, image, bool(result.get("success")), req.lang
-        )
+        _notify_k8s(db, req.bot_id, req.tag, project_key, host, req.cd_type, image, bool(result.get("success")))
 
     output = result.get("output", "") or ""
     if result.get("cancelled"):

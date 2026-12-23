@@ -408,7 +408,6 @@ def rollback_deploy(
         tag=req.tag,
         note=req.deploy_note,
         bot_id=req.bot_id,
-        lang=req.lang,
     )
 
 
@@ -436,7 +435,6 @@ async def rollback_deploy_stream(
             tag=req.tag,
             note=req.deploy_note,
             bot_id=req.bot_id,
-            lang=req.lang,
         )
     except AppException as e:
         msg = e.message

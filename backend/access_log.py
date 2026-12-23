@@ -83,12 +83,19 @@ class SuppressTracebackFilter(logging.Filter):
         return True
 
 
+def _attach_suppress_traceback(target: logging.Logger | logging.Handler) -> None:
+    """幂等给 logger 或 handler 挂上去掉 Traceback 帧的 filter."""
+    if not any(isinstance(f, SuppressTracebackFilter) for f in target.filters):
+        target.addFilter(SuppressTracebackFilter())
+
+
 def install_console_log_filter() -> None:
-    """幂等安装:挂到根 / uvicorn / uvicorn.error logger 与 lastResort handler."""
-    for name in ("", "uvicorn", "uvicorn.error"):
+    """幂等安装:挂到根 / uvicorn / uvicorn.error logger 及其 handler 与 lastResort handler."""
+    for name in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
         logger = logging.getLogger(name)
-        if not any(isinstance(f, SuppressTracebackFilter) for f in logger.filters):
-            logger.addFilter(SuppressTracebackFilter())
+        _attach_suppress_traceback(logger)
+        for handler in logger.handlers:
+            _attach_suppress_traceback(handler)
     last_resort = logging.lastResort
-    if last_resort is not None and not any(isinstance(f, SuppressTracebackFilter) for f in last_resort.filters):
-        last_resort.addFilter(SuppressTracebackFilter())
+    if last_resort is not None:
+        _attach_suppress_traceback(last_resort)

@@ -278,7 +278,6 @@ def deploy_k8s(
         server_ids=str(req.cluster_id) if req.cluster_id else "",
         params=k8s_params(req),
         requester=user.get("username", ""),
-        lang=req.lang,
         scheduled_at=req.scheduled_at,
     )
     if gate:
@@ -307,9 +306,7 @@ def deploy_k8s(
     )
 
     if not result.get("cancelled"):
-        _notify_k8s(
-            db, req.bot_id, req.tag, project_key, host, req.cd_type, image, bool(result.get("success")), req.lang
-        )
+        _notify_k8s(db, req.bot_id, req.tag, project_key, host, req.cd_type, image, bool(result.get("success")))
 
     return result
 
@@ -336,7 +333,6 @@ async def deploy_k8s_stream(
         server_ids=str(req.cluster_id) if req.cluster_id else "",
         params=k8s_params(req),
         requester=user.get("username", ""),
-        lang=req.lang,
         scheduled_at=req.scheduled_at,
     )
     if gate:
@@ -411,7 +407,6 @@ async def deploy_k8s_stream(
                     req.cd_type,
                     image,
                     bool(result.get("success")),
-                    req.lang,
                 )
         except Exception as e:
             logger.error("K8s deploy failed", exc_info=e)

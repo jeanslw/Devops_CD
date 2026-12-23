@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import ipaddress
+import re
 import time
 import urllib.parse
 from datetime import datetime, timezone
@@ -13,6 +14,21 @@ from urllib.parse import urlparse
 from backend.config import settings
 
 _ALLOWED_WEBHOOK_DOMAINS = ["oapi.dingtalk.com", "qyapi.weixin.qq.com", "open.feishu.cn", "api.feishu.cn"]
+_CJK_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+
+
+def detect_template_lang(template: str) -> str:
+    """Return zh when the template contains CJK characters, otherwise en."""
+    return "zh" if _CJK_RE.search(template or "") else "en"
+
+
+def bot_lang(db, bot_id: int) -> str:
+    """Return the language of a bot's configured template."""
+    if not bot_id:
+        return "en"
+    with db.conn() as conn:
+        row = conn.execute("SELECT template FROM cd_bots WHERE id=?", (bot_id,)).fetchone()
+    return detect_template_lang(row["template"] if row else "")
 
 
 def _is_allowed_webhook(url: str) -> bool:
@@ -183,19 +199,14 @@ def notify_deploy(
     status: str,
     deploy_mode: str,
     targets: list,
-    lang: str = "en",
 ):
     """构造消息并发送部署通知.bot_id=0 则跳过.
     targets 如 ['k8s[192.168.1.1]'] 或 ['ssh[1.1.1.1]', 'docker[2.2.2.2]']
-    lang: 前端当前语言 (en/zh),用于选择 status/mode 的文本语言
     """
     if not bot_id:
         return
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     target_str = ", ".join(targets)
-
-    display_status = _t(lang, "status", status)
-    display_mode = _t(lang, "mode", deploy_mode)
 
     with db.conn() as conn:
         bot = conn.execute("SELECT * FROM cd_bots WHERE id=?", (bot_id,)).fetchone()
@@ -203,6 +214,10 @@ def notify_deploy(
     if not bot:
         return
     bot = dict(bot)
+    lang = detect_template_lang(bot.get("template", ""))
+    display_status = _t(lang, "status", status)
+    display_mode = _t(lang, "mode", deploy_mode)
+
     values = {
         "time": now,
         "project": project_key,

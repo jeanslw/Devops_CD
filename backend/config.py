@@ -139,6 +139,19 @@ class Settings(BaseSettings):
     # ── 时区(影响前端展示与定时输入换算)──
     display_timezone: str = ""
 
+    # ── 日志文件 ──
+    log_dir: str = "/data/logs"
+    log_retention_days: int = 90
+    log_to_stdout: bool = True
+
+    @field_validator("log_retention_days", mode="after")
+    @classmethod
+    def _validate_log_retention_days(cls, v: int) -> int:
+        """LOG_RETENTION_DAYS 校验:至少保留 1 天"""
+        if v < 1:
+            raise ValueError(f"LOG_RETENTION_DAYS must be >= 1; got {v!r}")
+        return v
+
     model_config = SettingsConfigDict(
         env_file=(BASE_DIR / "config" / "app.env", BASE_DIR / ".env"),
         env_file_encoding="utf-8",

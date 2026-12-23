@@ -179,7 +179,6 @@ class DeployService:
         deploy_note: str = "",
         rollback_type: str = "manual",
         bot_id: int = 0,
-        lang: str = "en",
         callback: Callable | None = None,
         user: dict | None = None,
         approval_id: int = 0,
@@ -271,7 +270,6 @@ class DeployService:
                 "deploy_note": deploy_note,
                 "rollback_type": rollback_type,
                 "bot_id": bot_id,
-                "lang": lang,
             },
             ensure_ascii=False,
         )
@@ -468,7 +466,6 @@ class DeployService:
                 status_label,
                 deploy_mode or deploy_type,
                 notify_targets,
-                lang=lang,
             )
 
             return {"success": oks == len(results), "deploy_id": deploy_id, "results": results, "message": status_label}

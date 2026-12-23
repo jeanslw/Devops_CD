@@ -619,6 +619,7 @@
   "bots": {
     "title": "🔔 通知管理",
     "createBot": "＋ 新建通知",
+    "editBot": "编辑通知",
     "name": "名称",
     "type": "类型",
     "url": "Webhook URL",
@@ -627,11 +628,12 @@
     "custom": "自定义",
     "fillNameAndUrl": "填名称和 Webhook URL",
     "added": "已添加",
+    "updated": "已更新",
     "confirmDelete": "确定删除?",
     "deleted": "已删除",
     "template": "消息模板（可选）",
     "templatePlaceholder": "留空使用默认模板。可用变量：{time} {project} {tag} {status} {image} {target} {mode}",
-    "templateHint": "留空使用默认英文模板。如需中文：将 Version/Target/Mode/Image 改为 版本/目标/模式/镜像",
+    "templateHint": "留空使用默认英文模板。模板含中文时，状态与部署模式等占位符值自动输出中文。",
     "noNotify": "— 不通知 —"
   },
   "webhooks": {
@@ -868,7 +870,7 @@
     "cooldown": "冷却",
     "duration": "持续时间",
     "immediate": "即时",
-    "templatePlaceholder": "留空使用默认模板。可用变量：{time} {server} {host} {resource_name} {resource} {value} {threshold} {name} {type_name}",
+    "templatePlaceholder": "留空使用默认模板。可用变量：{time} {server} {host} {resource_name} {resource} {value} {threshold} {name} {type_name} {unit} {raw} {entity} {metric}",
     "create": "➕ 创建规则",
     "update": "💾 更新",
     "cancel": "取消",
@@ -883,7 +885,18 @@
     "min": "分钟",
     "on": "启用",
     "off": "禁用",
-    "checkTriggered": "手动告警检测已触发"
+    "checkTriggered": "手动告警检测已触发",
+    "resource": {
+      "cpu": "CPU",
+      "memory": "内存",
+      "disk": "硬盘",
+      "pod_cpu": "Pod CPU",
+      "pod_memory": "Pod 内存",
+      "docker_cpu": "容器 CPU",
+      "docker_memory": "容器 内存",
+      "process_cpu": "进程 CPU",
+      "process_memory": "进程 内存"
+    }
   },
   "customMonitor": {
     "title": "⚙️ 自定义资源监控",
@@ -920,7 +933,8 @@
     "confirmDelete": "确定删除此自定义监控项？",
     "saveFailed": "❌ 保存失败",
     "emptyOutput": "（空）",
-    "commandFailed": "命令执行失败，请联系管理员"
+    "commandFailed": "命令执行失败，请联系管理员",
+    "fieldKeyHint": "field_key 必须与输出表头完全一致（区分大小写）。请填写表头原文，或在命令前加 LANG=C 强制英文输出（例如 LANG=C df -h）。"
   },
   "tagPager": {
     "loading": "加载中…",
@@ -993,6 +1007,7 @@
     "monitor_not_found": "监控项不存在",
     "bot_already_exists": "Bot 已存在",
     "bot_add_failed": "添加 Bot 失败",
+    "bot_update_failed": "更新 Bot 失败",
     "webhook_already_exists": "Webhook \"{name}\" 已存在",
     "webhook_create_failed": "创建 Webhook 失败",
     "webhook_not_found": "Webhook 不存在或已禁用",
@@ -1002,6 +1017,10 @@
     "webhook_payload_too_large": "Webhook 消息体超过 1 MiB",
     "template_invalid": "消息模板格式无效",
     "ci_service_unavailable": "CI 服务不可用",
+    "ci_validation": "CI 参数校验失败：{upstream}",
+    "ci_permission": "CI 权限不足：{upstream}",
+    "ci_not_found": "CI 资源不存在：{upstream}",
+    "ci_upstream_failed": "CI 上游错误：{upstream}",
     "ci_trigger_failed": "CI 触发失败",
     "ci_log_failed": "CI 日志获取失败",
     "ci_retry_failed": "CI 重试失败",
@@ -1070,6 +1089,7 @@
     "trustUnreachable": "（主机密钥已保存，但连接验证失败，服务器不可达）"
   },
   "route": {
-    "botCreate": "新建通知"
+    "botCreate": "新建通知",
+    "botEdit": "编辑通知"
   }
 }

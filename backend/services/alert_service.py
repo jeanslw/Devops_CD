@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from backend.config import settings
 from backend.database import Database
 from backend.services.alert_collector import collect_alert_metrics
-from backend.services.notification import render_template, send_webhook
+from backend.services.notification import detect_template_lang, render_template, send_webhook
 
 logger = logging.getLogger("cd.alert")
 
@@ -17,8 +17,6 @@ _STATE_TTL_SECONDS = 86400
 _cooldowns: dict[str, float] = {}
 
 _durations: dict[str, float] = {}
-
-_pending_langs: dict[str, set[str]] = {}
 
 _retry_not_before: dict[str, float] = {}
 
@@ -55,35 +53,43 @@ _DEFAULT_TEMPLATES = {
     },
 }
 
+_RESOURCE_LABELS = {
+    "cpu": ("CPU", "CPU"),
+    "memory": ("Memory", "内存"),
+    "disk": ("Disk", "硬盘"),
+    "pod_cpu": ("Pod CPU", "Pod CPU"),
+    "pod_memory": ("Pod Memory", "Pod 内存"),
+    "docker_cpu": ("Container CPU", "容器 CPU"),
+    "docker_memory": ("Container Memory", "容器 内存"),
+    "process_cpu": ("Process CPU", "进程 CPU"),
+    "process_memory": ("Process Memory", "进程 内存"),
+}
+_SYSTEM_RESOURCES = ("cpu", "memory", "disk")
+_APP_RESOURCES = ("pod_cpu", "pod_memory", "docker_cpu", "docker_memory", "process_cpu", "process_memory")
+
 _RESOURCE_NAMES = {
-    "zh": {
-        "cpu": "CPU",
-        "memory": "内存",
-        "disk": "硬盘",
-        "pod_cpu": "Pod CPU",
-        "pod_memory": "Pod 内存",
-        "docker_cpu": "容器 CPU",
-        "docker_memory": "容器 内存",
-        "process_cpu": "进程 CPU",
-        "process_memory": "进程 内存",
-    },
-    "en": {
-        "cpu": "CPU",
-        "memory": "Memory",
-        "disk": "Disk",
-        "pod_cpu": "Pod CPU",
-        "pod_memory": "Pod Memory",
-        "docker_cpu": "Container CPU",
-        "docker_memory": "Container Memory",
-        "process_cpu": "Process CPU",
-        "process_memory": "Process Memory",
-    },
+    "en": {key: en for key, (en, _zh) in _RESOURCE_LABELS.items()},
+    "zh": {key: zh for key, (_en, zh) in _RESOURCE_LABELS.items()},
 }
 
+_TYPE_LABELS = {"pod": ("Pod", "Pod"), "docker": ("Container", "容器"), "process": ("Process", "进程")}
 _TYPE_NAMES = {
-    "zh": {"pod": "Pod", "docker": "容器", "process": "进程"},
-    "en": {"pod": "Pod", "docker": "Container", "process": "Process"},
+    "en": {key: en for key, (en, _zh) in _TYPE_LABELS.items()},
+    "zh": {key: zh for key, (_en, zh) in _TYPE_LABELS.items()},
 }
+
+
+def resource_type_options() -> dict:
+    """Return built-in system and app resource options."""
+
+    def _option(value: str) -> dict:
+        en, zh = _RESOURCE_LABELS[value]
+        return {"value": value, "label_en": en, "label_zh": zh}
+
+    return {
+        "system": [_option(v) for v in _SYSTEM_RESOURCES],
+        "app": [_option(v) for v in _APP_RESOURCES],
+    }
 
 
 def _track_key(rule_id: int, server_id: int, entity: str = "") -> str:
@@ -143,7 +149,6 @@ def _set_retry_backoff(key: str, seconds: float):
 
 
 def _clear_send_state(key: str):
-    _pending_langs.pop(key, None)
     _retry_not_before.pop(key, None)
 
 
@@ -198,48 +203,38 @@ def _check_one(db, rule: dict):
             logger.warning("Alert: skip server %s (rule %s), collection failed: %s", sid, rule_id, e)
             continue
 
-        if results:
-            for r in results:
-                entity = r.get("entity_label", "")
+        active_entities = {r.get("entity_label", "") for r in results}
+        prefix = f"{rule_id}_{sid}_"
+        for state in (_durations, _retry_not_before, _cooldowns):
+            for k in list(state):
+                if k.startswith(prefix) and k[len(prefix) :] not in active_entities:
+                    state.pop(k, None)
 
-                _mark_exceeded(rule_id, sid, entity)
+        for r in results:
+            entity = r.get("entity_label", "")
 
-                elapsed = _get_exceeded_seconds(rule_id, sid, entity)
-                required = duration_minutes * 60
+            _mark_exceeded(rule_id, sid, entity)
 
-                if required > 0 and elapsed < required:
-                    continue
+            elapsed = _get_exceeded_seconds(rule_id, sid, entity)
+            required = duration_minutes * 60
 
-                if _check_cooldown(rule_id, sid, cooldown, entity):
-                    continue
+            if required > 0 and elapsed < required:
+                continue
 
-                key = _track_key(rule_id, sid, entity)
-                if _check_retry_backoff(key):
-                    continue
+            if _check_cooldown(rule_id, sid, cooldown, entity):
+                continue
 
-                pending = _pending_langs.setdefault(key, {"zh", "en"})
-                for lang in ("zh", "en"):
-                    if lang in pending and _send_alert(rule, server, r, bot, template, lang, target_type):
-                        pending.discard(lang)
+            key = _track_key(rule_id, sid, entity)
+            if _check_retry_backoff(key):
+                continue
 
-                if pending:
-                    _set_retry_backoff(key, max((cooldown or 0) * 60, settings.alert_check_interval))
-                else:
-                    _set_cooldown(rule_id, sid, entity)
-                    _clear_duration(rule_id, sid, entity)
-                    _clear_send_state(key)
-        else:
-            _clear_duration(rule_id, sid)
-            prefix = f"{rule_id}_{sid}_"
-            for k in list(_durations):
-                if k.startswith(prefix):
-                    _durations.pop(k, None)
-            for k in list(_pending_langs):
-                if k.startswith(prefix):
-                    _pending_langs.pop(k, None)
-            for k in list(_retry_not_before):
-                if k.startswith(prefix):
-                    _retry_not_before.pop(k, None)
+            lang = detect_template_lang(template or bot.get("template", ""))
+            if _send_alert(rule, server, r, bot, template, lang, target_type):
+                _set_cooldown(rule_id, sid, entity)
+                _clear_duration(rule_id, sid, entity)
+                _clear_send_state(key)
+            else:
+                _set_retry_backoff(key, max((cooldown or 0) * 60, settings.alert_check_interval))
 
 
 def _get_bot(db, bot_id: int):

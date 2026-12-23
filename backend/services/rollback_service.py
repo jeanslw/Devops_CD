@@ -74,7 +74,6 @@ def prepare_rollback(
     tag: str = "",
     note: str = "",
     bot_id: int = 0,
-    lang: str = "en",
 ) -> dict:
     """准备回滚:查找 source,构建 params 快照,过审批闸门.返回:
     - 需审批: {'pending': True, 'approval_id': int, 'source_deploy_id': int}
@@ -143,7 +142,6 @@ def prepare_rollback(
         user_note = user_note[:max_note_len]
     params["deploy_note"] = f"{marker} {user_note}".strip()
     params["bot_id"] = int(bot_id or params.get("bot_id") or 0)
-    params["lang"] = lang or params.get("lang") or "en"
 
     tag_val = params.get("tag") or source.get("tag") or ""
     deploy_type_val = params["deploy_type"]
@@ -159,7 +157,6 @@ def prepare_rollback(
         server_ids=server_ids,
         params=params,
         requester=(user or {}).get("username", ""),
-        lang=lang,
         for_rollback=True,
     )
     if gate:
@@ -177,7 +174,6 @@ def rollback(
     tag: str = "",
     note: str = "",
     bot_id: int = 0,
-    lang: str = "en",
 ) -> dict:
     """同步执行回滚(非流式).返回:
     - 需审批: {'pending': True, 'approval_id': int, 'source_deploy_id': int}
@@ -192,7 +188,6 @@ def rollback(
         tag=tag,
         note=note,
         bot_id=bot_id,
-        lang=lang,
     )
     if prep["pending"]:
         return {"pending": True, "approval_id": prep["approval_id"], "source_deploy_id": prep["source_deploy_id"]}

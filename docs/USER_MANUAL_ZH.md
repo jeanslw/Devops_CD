@@ -121,6 +121,28 @@ ps aux | wc -l
 
 设置阈值后，系统按 `ALERT_CHECK_INTERVAL`（默认 60 秒）周期性检查，超标时通过配置的 Bot 发送通知。
 
+#### 告警模板变量
+
+告警规则的 `template` 可留空，留空使用默认模板。可用变量见告警表单占位提示（`frontend/src/locales/zh.json` 的 `alerts.templatePlaceholder`），代码定义见 `backend/services/notification.py` 的 `ALERT_TEMPLATE_FIELDS`。
+
+| 变量 | 说明 |
+|------|------|
+| `{time}` | 告警时间（UTC，`YYYY-MM-DD HH:MM:SS`） |
+| `{server}` | 服务器名称 |
+| `{host}` | 服务器地址 |
+| `{resource_name}` | 本地化资源名（如 `内存` / `Memory`） |
+| `{resource}` | 同 `{resource_name}` |
+| `{value}` | 当前测量值（%） |
+| `{threshold}` | 配置的阈值（%） |
+| `{name}` | 实体或指标名（容器、Pod、进程、自定义指标） |
+| `{type_name}` | 本地化子类型（`Pod` / `容器` / `进程`） |
+| `{unit}` | 指标单位 |
+| `{raw}` | 原始采集文本 |
+| `{entity}` | 实体标签 |
+| `{metric}` | 指标名 |
+
+`{resource_name}` 与 `{type_name}` 随模板语言输出：模板含中文时输出中文，否则输出英文。
+
 ## 6. CI 构建管理
 
 「构建管理」菜单通过 HTTP API 代理到 Devops-Glue（CI）接口，实现在 CD 面板直接触发 Jenkins/GitLab CI 构建、查看构建历史和控制台日志。
@@ -176,7 +198,21 @@ ps aux | wc -l
 
 `project`、`tag`、`image`、`built_at`（或 `time`）、`status`、`target`、`mode`。
 
-自定义 Bot 模板支持 `{project}` `{tag}` `{image}` `{status}` `{time}` `{target}` `{mode}` 占位符。
+#### Bot 模板变量
+
+自定义 Bot 模板支持以下占位符，可在 Bot 表单占位提示（`frontend/src/locales/zh.json` 的 `bots.templatePlaceholder`）查看，代码定义见 `backend/services/notification.py` 的 `BOT_TEMPLATE_FIELDS`。
+
+| 变量 | 说明 |
+|------|------|
+| `{time}` | 通知时间（UTC，`YYYY-MM-DD HH:MM:SS`） |
+| `{project}` | 项目 / Job 名 |
+| `{tag}` | 部署 Tag |
+| `{status}` | 部署状态（`✅ Success` / `❌ Failed` / `⚠️ Partial success x/y`） |
+| `{image}` | 完整镜像（含 Tag） |
+| `{target}` | 部署目标列表 |
+| `{mode}` | 部署模式 |
+
+模板含中文时，`{status}` 与 `{mode}` 输出中文；英文模板或空模板输出英文。
 
 ### 7.4 事件浏览与操作
 

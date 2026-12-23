@@ -170,7 +170,7 @@ class CiClient:
         """从错误响应体提取文案.
 
         Glue 2.11.8+ 返回结构化错误 {code, i18n_key, params}，不再默认带 message。
-        CD 不做翻译，展示 key 与 detail 供诊断；仍兼容旧版 message/detail 字段。
+        CD 不做翻译，展示 key 与 params 供诊断；兼容旧版 message/detail 字段。
         """
         if resp is None:
             return None
@@ -182,10 +182,22 @@ class CiClient:
             return None
         key = data.get("i18n_key")
         params = data.get("params")
-        detail = params.get("detail") if isinstance(params, dict) else None
+        scalars = (
+            {k: v for k, v in params.items() if isinstance(v, (str, int, float, bool)) and v is not None}
+            if isinstance(params, dict)
+            else {}
+        )
         if key:
-            return f"{key}: {detail}" if detail else str(key)
-        return data.get("message") or detail or data.get("detail")
+            if data.get("message"):
+                return str(data["message"])
+            if list(scalars) == ["detail"]:
+                return f"{key}: {scalars['detail']}"
+            if scalars:
+                pairs = ", ".join(f"{k}={v}" for k, v in scalars.items())
+                return f"{key}: {pairs}"
+            return str(key)
+        fallback = data.get("message") or scalars.get("detail") or data.get("detail")
+        return str(fallback) if fallback is not None else None
 
     def _get_text(self, url: str) -> str:
         self._ensure_token()

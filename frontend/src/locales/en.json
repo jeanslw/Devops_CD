@@ -619,6 +619,7 @@
   "bots": {
     "title": "Notification Mgmt",
     "createBot": "+ Create Bot",
+    "editBot": "Edit Bot",
     "name": "Name",
     "type": "Type",
     "url": "Webhook URL",
@@ -627,11 +628,12 @@
     "custom": "Custom",
     "fillNameAndUrl": "Please fill in name and Webhook URL",
     "added": "Added",
+    "updated": "Updated",
     "confirmDelete": "Confirm delete?",
     "deleted": "Deleted",
     "template": "Message Template (optional)",
     "templatePlaceholder": "Leave empty for default. Variables: {time} {project} {tag} {status} {image} {target} {mode}",
-    "templateHint": "Leave empty to use the default English template. Customize freely by overriding the variable placeholders.",
+    "templateHint": "Leave empty to use the default English template. A template containing Chinese text outputs status and mode values in Chinese.",
     "noNotify": "— No notification —"
   },
   "webhooks": {
@@ -868,7 +870,7 @@
     "cooldown": "Cooldown",
     "duration": "Duration",
     "immediate": "Instant",
-    "templatePlaceholder": "Leave empty for default. Variables: {time} {server} {host} {resource_name} {resource} {value} {threshold} {name} {type_name}",
+    "templatePlaceholder": "Leave empty for default. Variables: {time} {server} {host} {resource_name} {resource} {value} {threshold} {name} {type_name} {unit} {raw} {entity} {metric}",
     "create": "Create Rule",
     "update": "Update",
     "cancel": "Cancel",
@@ -883,7 +885,18 @@
     "min": "min",
     "on": "ON",
     "off": "OFF",
-    "checkTriggered": "Manual alert check triggered"
+    "checkTriggered": "Manual alert check triggered",
+    "resource": {
+      "cpu": "CPU",
+      "memory": "Memory",
+      "disk": "Disk",
+      "pod_cpu": "Pod CPU",
+      "pod_memory": "Pod Memory",
+      "docker_cpu": "Container CPU",
+      "docker_memory": "Container Memory",
+      "process_cpu": "Process CPU",
+      "process_memory": "Process Memory"
+    }
   },
   "customMonitor": {
     "title": "Custom Resource Monitoring",
@@ -920,7 +933,8 @@
     "confirmDelete": "Confirm delete this custom monitor?",
     "saveFailed": "Save failed",
     "emptyOutput": "(empty)",
-    "commandFailed": "Command execution failed. Please contact the administrator."
+    "commandFailed": "Command execution failed. Please contact the administrator.",
+    "fieldKeyHint": "field_key must exactly match the output header (case-sensitive). Use the exact header text, or prepend LANG=C to force English output (e.g. LANG=C df -h)."
   },
   "tagPager": {
     "loading": "Loading...",
@@ -993,6 +1007,7 @@
     "monitor_not_found": "Monitor not found",
     "bot_already_exists": "Bot already exists",
     "bot_add_failed": "Failed to add bot",
+    "bot_update_failed": "Failed to update bot",
     "webhook_already_exists": "Webhook \"{name}\" already exists",
     "webhook_create_failed": "Failed to create webhook",
     "webhook_not_found": "Webhook not found or disabled",
@@ -1002,6 +1017,10 @@
     "webhook_payload_too_large": "Webhook payload exceeds 1 MiB",
     "template_invalid": "Message template is invalid",
     "ci_service_unavailable": "CI service unavailable",
+    "ci_validation": "CI validation failed: {upstream}",
+    "ci_permission": "CI access denied: {upstream}",
+    "ci_not_found": "CI resource not found: {upstream}",
+    "ci_upstream_failed": "CI upstream error: {upstream}",
     "ci_trigger_failed": "CI trigger failed",
     "ci_log_failed": "CI log fetch failed",
     "ci_retry_failed": "CI retry failed",
@@ -1070,6 +1089,7 @@
     "trustUnreachable": " (host key saved, but connection verification failed; server unreachable)"
   },
   "route": {
-    "botCreate": "Create Notification"
+    "botCreate": "Create Notification",
+    "botEdit": "Edit Notification"
   }
 }

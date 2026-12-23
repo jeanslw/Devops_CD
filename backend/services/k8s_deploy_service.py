@@ -60,7 +60,6 @@ class K8sDeployRequest(BaseModel):
     deploy_note: str = ""
     scheduled_at: str = ""
     bot_id: int = 0
-    lang: str = "en"
 
 
 def _resolve_cluster(db, req) -> tuple[str, int, str, str, str]:
@@ -276,6 +275,6 @@ def _deploy_k8s_core(
         clear_cancel_checker()
 
 
-def _notify_k8s(db, bot_id, tag, project_key, host, cd_type, image, ok, lang="en"):
+def _notify_k8s(db, bot_id, tag, project_key, host, cd_type, image, ok):
     status = "✅ Success" if ok else "❌ Failed"
-    notify_deploy(db, bot_id, tag, project_key, image, status, cd_type, [f"k8s[{host}]"], lang=lang)
+    notify_deploy(db, bot_id, tag, project_key, image, status, cd_type, [f"k8s[{host}]"])

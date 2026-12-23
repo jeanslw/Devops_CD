@@ -15,7 +15,10 @@
           <tr v-for="b in bots" :key="b.id">
             <td>{{ b.name }}</td>
             <td>{{ b.type }}</td>
-            <td v-if="auth.canNotificationManage()"><button class="btn btn-xs btn-danger" @click="del(b.id)">{{ $t('common.delete') }}</button></td>
+            <td v-if="auth.canNotificationManage()" style="display:flex;gap:6px">
+              <button class="btn btn-xs" @click="$router.push(`/bots/${b.id}/edit`)">{{ $t('common.edit') }}</button>
+              <button class="btn btn-xs btn-danger" @click="del(b.id)">{{ $t('common.delete') }}</button>
+            </td>
           </tr>
         </tbody>
       </table>

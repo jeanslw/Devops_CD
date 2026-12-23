@@ -22,6 +22,7 @@ import requests
 
 from backend import __version__
 from backend.access_log import install_access_log_filter, install_console_log_filter
+from backend.app_logging import install_file_logging
 from backend.config import settings
 from backend.database import (
     Database,
@@ -59,6 +60,8 @@ from backend.services.registry_service import RegistryService, start_background_
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """启动时:定时同步 + 告警检查 + 审批崩溃恢复"""
+    install_file_logging()
+    install_console_log_filter()
     db = Database()
     if not settings.oidc_ready():
         logging.getLogger(__name__).error(

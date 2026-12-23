@@ -34,7 +34,7 @@ from backend.exceptions import AppException, ConflictError, NotFoundError, Valid
 from backend.services.ci_service import CiService
 from backend.services.deploy_executor import execute_from_params
 from backend.services.deploy_service import resolve_target_servers
-from backend.services.notification import notify_approval
+from backend.services.notification import bot_lang, notify_approval
 from backend.services.registry_provider import registry_base_url
 
 logger = logging.getLogger(__name__)
@@ -433,7 +433,7 @@ def cancel(db, approval_id, user: dict) -> dict:
 
 
 def gate_deploy(
-    db, *, project, tag, deploy_type, server_ids, params, requester, lang="en", for_rollback=False, scheduled_at=""
+    db, *, project, tag, deploy_type, server_ids, params, requester, for_rollback=False, scheduled_at=""
 ) -> dict | None:
     """部署审批闸门.返回 None 表示直接执行;否则返回 {'pending': True, 'approval_id', 'scheduled', 'message'}.
 
@@ -486,7 +486,7 @@ def gate_deploy(
             conn=conn,
         )
     if rule:
-        _notify_request(db, rule, project, tag, requester, envs, lang)
+        _notify_request(db, rule, project, tag, requester, envs)
         message = (
             f"Deployment request submitted for approval, scheduled to auto-execute at {sched}"
             if sched
@@ -739,10 +739,11 @@ def count_todo(db, user: dict) -> dict:
 # ── 通知 ──
 
 
-def _notify_request(db, rule, project, tag, requester, envs, lang):
+def _notify_request(db, rule, project, tag, requester, envs):
     bot_id = rule.get("notify_bot_id") or 0
     if not bot_id:
         return
+    lang = bot_lang(db, bot_id)
     env_label = ", ".join(sorted(envs)) or ("全部" if lang == "zh" else "all")
     if lang == "zh":
         msg = f"[审批请求] {project} 部署 {tag} 待审批\n申请人: {requester}\n环境: {env_label}"
@@ -755,14 +756,23 @@ def _notify_result(db, rule, approval, result, approver="", note=""):
     bot_id = rule.get("notify_bot_id") or 0
     if not bot_id:
         return
+    lang = bot_lang(db, bot_id)
     project = approval.get("project", "")
     tag = approval.get("tag", "")
-    if result == "approved":
-        msg = f"[审批通过] {project} {tag} 已批准，待申请人执行部署\n审批人: {approver}"
-    elif result == "rejected":
-        msg = f"[审批驳回] {project} {tag} 已驳回\n审批人: {approver}\n备注: {note or '无'}"
+    if lang == "zh":
+        if result == "approved":
+            msg = f"[审批通过] {project} {tag} 已批准，待申请人执行部署\n审批人: {approver}"
+        elif result == "rejected":
+            msg = f"[审批驳回] {project} {tag} 已驳回\n审批人: {approver}\n备注: {note or '无'}"
+        else:
+            msg = f"[审批撤销] {project} {tag} 已撤销\n操作人: {approver}"
     else:
-        msg = f"[审批撤销] {project} {tag} 已撤销\n操作人: {approver}"
+        if result == "approved":
+            msg = f"[Approval Approved] {project} {tag} approved, pending deployment by the requester\nApprover: {approver}"
+        elif result == "rejected":
+            msg = f"[Approval Rejected] {project} {tag} rejected\nApprover: {approver}\nNote: {note or 'none'}"
+        else:
+            msg = f"[Approval Cancelled] {project} {tag} cancelled\nOperator: {approver}"
     notify_approval(db, bot_id, msg)
 
 

@@ -107,6 +107,12 @@ const routes = [
     meta: { titleKey: 'route.botCreate', admin: true }
   },
   {
+    path: '/bots/:id/edit',
+    name: 'BotEdit',
+    component: () => import('@/views/BotCreateView.vue'),
+    meta: { titleKey: 'route.botEdit', admin: true }
+  },
+  {
     path: '/alerts',
     name: 'Alerts',
     component: () => import('@/views/AlertRulesView.vue'),

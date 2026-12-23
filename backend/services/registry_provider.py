@@ -95,6 +95,11 @@ def split_repo(repo_full: str) -> tuple[str, str]:
     return repo_full, repo_full
 
 
+def encode_repo_segment(repo: str) -> str:
+    """Double-encode a multi-segment repository short name for Glue's single-segment routes."""
+    return urllib.parse.quote(urllib.parse.quote(repo, safe=""), safe="")
+
+
 def base_url_candidates(raw: str) -> list[str]:
     """镜像仓库地址候选:已带 scheme 则原样,否则先 https 后 http"""
     raw = (raw or "").strip().rstrip("/")
@@ -164,7 +169,7 @@ class RegistryV2Provider(RegistryProvider):
         return self._base
 
     def _get(self, path: str, params: dict | None = None) -> Any:
-        """GET Glue /api/registry/* :401/403→权限错误,404→空,其他→不可用"""
+        """GET Glue /api/registry/* :401/403→权限错误,404/其他→不可用"""
         try:
             return self._ci.get_json(path, params=params)
         except CiClientError as e:
@@ -172,7 +177,7 @@ class RegistryV2Provider(RegistryProvider):
             if code in (401, 403):
                 raise RegistryPermissionDeniedError(f"Registry access denied (HTTP {code}): {path}")
             if code == 404:
-                return []
+                raise HarborUnavailableError(f"Registry endpoint not found (HTTP 404): {path}") from e
             raise HarborUnavailableError(f"Registry unavailable: {e}") from e
 
     def _fetch_all_tags(self, path: str) -> list:
@@ -207,7 +212,7 @@ class RegistryV2Provider(RegistryProvider):
     def list_artifacts(self, repo_full: str) -> list[dict]:
         project, repo = split_repo(repo_full)
         enc_proj = urllib.parse.quote(project, safe="")
-        enc_repo = urllib.parse.quote(repo, safe="")
+        enc_repo = encode_repo_segment(repo)
         tags = self._fetch_all_tags(f"/api/registry/{enc_proj}/repositories/{enc_repo}/tags")
         result = []
         for tag in tags:

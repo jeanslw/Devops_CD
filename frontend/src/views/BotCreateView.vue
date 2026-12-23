@@ -2,7 +2,7 @@
   <div class="page">
     <div class="app-card" style="max-width: 640px; margin: 0 auto;">
       <div class="card-header">
-        <h3>{{ $t('bots.createBot') }}</h3>
+        <h3>{{ editingId ? $t('bots.editBot') : $t('bots.createBot') }}</h3>
       </div>
 
       <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px">
@@ -28,7 +28,7 @@
       </div>
 
       <div style="display:flex;gap:8px">
-        <button class="btn btn-primary" @click="doAdd">{{ $t('common.add') }}</button>
+        <button class="btn btn-primary" @click="doSave">{{ editingId ? $t('common.save') : $t('common.add') }}</button>
         <button class="btn" @click="$router.push('/bots')">{{ $t('common.cancel') }}</button>
       </div>
     </div>
@@ -36,32 +36,48 @@
 </template>
 
 <script setup>
-import { reactive, inject } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, reactive, inject } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '@/composables/useToast'
 import { useError } from '@/composables/useError'
 
 const auth = inject('auth')
+const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const { toast } = useToast()
 const { showError } = useError()
 
+const editingId = computed(() => route.params.id ? Number(route.params.id) : 0)
 const form = reactive({ name: '', type: 'dingtalk', url: '', template: '' })
 
-async function doAdd() {
+onMounted(async () => {
+  if (!editingId.value) return
+  const r = await fetch(`/api/bots/${editingId.value}`, { headers: auth.A() })
+  if (auth.handle401(r)) return
+  if (!r.ok) return showError(r)
+  const b = await r.json()
+  form.name = b.name || ''
+  form.type = b.type || 'custom'
+  form.url = b.webhook_url || ''
+  form.template = b.template || ''
+})
+
+async function doSave() {
   const n = form.name.trim()
   const u = form.url.trim()
   if (!n || !u) return toast(t('bots.fillNameAndUrl'), false)
-  const r = await fetch('/api/bots', {
-    method: 'POST',
+  const method = editingId.value ? 'PUT' : 'POST'
+  const url = editingId.value ? `/api/bots/${editingId.value}` : '/api/bots'
+  const r = await fetch(url, {
+    method,
     headers: { 'Content-Type': 'application/json', ...auth.A() },
     body: JSON.stringify({ name: n, type: form.type, webhook_url: u, template: form.template })
   })
   if (auth.handle401(r)) return
   if (r.ok) {
-    toast(t('bots.added'))
+    toast(t(editingId.value ? 'bots.updated' : 'bots.added'))
     router.push('/bots')
   } else {
     await showError(r)

@@ -20,7 +20,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from backend.access_log import (
     MASK,
     MaskCredentialQueryFilter,
+    SuppressTracebackFilter,
     install_access_log_filter,
+    install_console_log_filter,
     mask_query,
 )
 
@@ -141,6 +143,34 @@ class TestInstall(unittest.TestCase):
         self.assertIn("302", out)
         self.assertNotIn("SECRETCODE", out)
         self.assertNotIn("SECRETSTATE", out)
+
+
+class TestSuppressTracebackInstall(unittest.TestCase):
+    """子 logger 的记录传播到 root handler 时也要去掉 Traceback 帧."""
+
+    def test_child_logger_exception_has_no_traceback_on_root_handler(self):
+        root = logging.getLogger()
+        saved = list(root.handlers)
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        root.handlers = [handler]
+        try:
+            install_console_log_filter()
+            install_console_log_filter()
+            self.assertEqual(len([f for f in handler.filters if isinstance(f, SuppressTracebackFilter)]), 1)
+            child = logging.getLogger("cd.tests.traceback")
+            child.propagate = True
+            try:
+                raise RuntimeError("boom")
+            except RuntimeError:
+                child.exception("failure")
+            out = stream.getvalue()
+            self.assertIn("failure: RuntimeError: boom", out)
+            self.assertNotIn("Traceback (most recent call last)", out)
+        finally:
+            root.handlers = saved
+            handler.close()
 
 
 if __name__ == "__main__":

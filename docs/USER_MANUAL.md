@@ -121,6 +121,28 @@ Set threshold alerts for system resources, Docker/Podman containers, K8s pods, a
 
 The system checks periodically (`ALERT_CHECK_INTERVAL`, default 60s) and sends notifications via configured bots when thresholds are exceeded.
 
+#### Alert Template Variables
+
+An alert rule's `template` is optional; leave it empty for the default message. The same list is shown in the alert form (`alerts.templatePlaceholder` in `frontend/src/locales/en.json`) and defined in `ALERT_TEMPLATE_FIELDS` in `backend/services/notification.py`.
+
+| Placeholder | Description |
+|-------------|-------------|
+| `{time}` | Alert time (UTC, `YYYY-MM-DD HH:MM:SS`) |
+| `{server}` | Server name |
+| `{host}` | Server host |
+| `{resource_name}` | Localized resource name (e.g. `Memory` / `内存`) |
+| `{resource}` | Same as `{resource_name}` |
+| `{value}` | Measured value (%) |
+| `{threshold}` | Configured threshold (%) |
+| `{name}` | Entity or metric name (containers, pods, processes, custom metrics) |
+| `{type_name}` | Localized sub-type (`Pod` / `Container` / `Process`) |
+| `{unit}` | Metric unit |
+| `{raw}` | Raw collected metric text |
+| `{entity}` | Entity label |
+| `{metric}` | Metric name |
+
+`{resource_name}` and `{type_name}` follow the template language: a template containing Chinese text produces Chinese names, otherwise English.
+
 ## 6. CI Build Management
 
 The **Build Management** menu proxies requests to Devops-Glue (CI) HTTP API, enabling Jenkins/GitLab CI build triggering, build history, and console logs directly from the CD dashboard.
@@ -176,7 +198,21 @@ No strict schema — any JSON is accepted. The following fields are detected and
 
 `project`, `tag`, `image`, `built_at` (or `time`), `status`, `target`, `mode`.
 
-Custom Bot templates support `{project}` `{tag}` `{image}` `{status}` `{time}` `{target}` `{mode}` placeholders.
+#### Bot Template Variables
+
+Custom Bot templates support the following placeholders (also shown in the Bot form via `bots.templatePlaceholder` in `frontend/src/locales/en.json` and defined in `BOT_TEMPLATE_FIELDS` in `backend/services/notification.py`):
+
+| Placeholder | Description |
+|-------------|-------------|
+| `{time}` | Notification time (UTC, `YYYY-MM-DD HH:MM:SS`) |
+| `{project}` | Project / Job name |
+| `{tag}` | Deployed tag |
+| `{status}` | Deploy status (`✅ Success` / `❌ Failed` / `⚠️ Partial success x/y`) |
+| `{image}` | Full image with tag |
+| `{target}` | Deploy target list |
+| `{mode}` | Deploy mode |
+
+A template containing Chinese text outputs `{status}` and `{mode}` in Chinese; an English or empty template outputs English.
 
 ### 7.4 Event Browsing & Actions
 
