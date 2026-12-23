@@ -2,10 +2,23 @@
 
 ## v1.6.5 (2026-12-20)
 
+- **Added**
+  - Daily-rotated application, access and error log files, with configurable retention and console output.
+  - Bot name, type, webhook URL and message template can be edited; user manuals list Bot and alert template variables.
+  - Built-in resource labels and API hints resolve through translation keys, with added notification and alert strings.
+- **Changed**
+  - Deploy, alert and approval notifications follow the Bot template language: Chinese templates produce Chinese messages, English or empty templates produce English; each alert sends one message.
+  - CI build errors now preserve upstream status codes and diagnostic parameters in responses shown by the UI.
+  - File and console logs collapse exception tracebacks to a single line, and third-party informational logs no longer mix into application logs.
 - **Improved**
   - CI client errors now read the translation key and error details from structured error responses, so diagnostics stay readable when the upstream plain-text message is absent.
   - Read and write failures against the CI API now carry the upstream HTTP status code for error handling.
   - This release matches Devops-Glue 2.11.8.
+- **Fixed**
+  - Multi-segment repository short names are double-encoded for the upstream single-segment routes; a 404 response stops the current sync instead of clearing existing artifacts.
+  - Alert timing restarts per recovered entity even when other entities on the same server remain above threshold.
+  - Duplicate Bot names under SQLite now return a conflict response instead of a server error.
+  - Build history failures no longer print full stack traces to the console.
 
 ## v1.6.4 (2026-12-04)
 
