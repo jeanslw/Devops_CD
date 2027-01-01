@@ -12,6 +12,7 @@
   - CI build errors now preserve upstream status codes and diagnostic parameters in responses shown by the UI.
   - File and console logs collapse exception tracebacks to a single line, and third-party informational logs no longer mix into application logs.
   - The default log directory is `/data/logs/cd-platform`.
+  - Container stdout logs are capped at 10 MB per file with 3 files kept.
 - **Improved**
   - CI client errors now read the translation key and error details from structured error responses, so diagnostics stay readable when the upstream plain-text message is absent.
   - Read and write failures against the CI API now carry the upstream HTTP status code for error handling.

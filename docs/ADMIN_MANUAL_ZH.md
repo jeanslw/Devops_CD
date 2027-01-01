@@ -76,7 +76,7 @@
 ```env
 # ── 数据库（必填，指向 CD 表所在的库：与 Glue 共库或 CD 专用库均可）──
 DB_DRIVER=sqlite
-DB_PATH=config/data/data.db
+DB_PATH=config/data/data.db      # 裸机；容器内使用 /data/data.db（可写的 cd_data 卷）
 # mkdir -p config/data && chown 1000:1000 config/data
 # MySQL 模式（推荐生产环境）：
 # DB_DRIVER=mysql

@@ -75,7 +75,7 @@ Precedence: **process environment > root `.env` > `config/app.env` > code defaul
 ```env
 # ── Database (required; points to the database holding the CD tables — shared with Glue or dedicated) ──
 DB_DRIVER=sqlite
-DB_PATH=config/data/data.db
+DB_PATH=config/data/data.db      # bare-metal; use /data/data.db in the container (writable cd_data volume)
 # mkdir -p config/data && chown 1000:1000 config/data
 # MySQL mode (recommended for production):
 # DB_DRIVER=mysql
