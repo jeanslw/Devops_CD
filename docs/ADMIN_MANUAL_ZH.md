@@ -149,7 +149,7 @@ REGISTRY_SYNC_INTERVAL=30
 LOG_TRUNCATE_CHARS=20000
 NOTIFY_TRUNCATE_CHARS=200
 DISPLAY_TIMEZONE=UTC        # 前端展示与定时输入换算；留空 = 浏览器本地时区
-LOG_DIR=/data/logs          # 按天轮转的 app.log / access.log / error.log 目录
+LOG_DIR=/data/logs/cd-platform  # 按天轮转的 app.log / access.log / error.log 目录
 LOG_RETENTION_DAYS=90       # 保留的每日日志文件数
 LOG_TO_STDOUT=true          # 写文件的同时保留控制台输出
 NOTIFY_DEFAULT_LANG=en      # 空模板或仅含占位符模板的默认通知语言（en | zh）

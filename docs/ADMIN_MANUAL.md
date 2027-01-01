@@ -151,7 +151,7 @@ REGISTRY_SYNC_INTERVAL=30
 LOG_TRUNCATE_CHARS=20000
 NOTIFY_TRUNCATE_CHARS=200
 DISPLAY_TIMEZONE=UTC        # UI display and scheduled-input conversion; empty = browser local time
-LOG_DIR=/data/logs          # Daily-rotated app.log / access.log / error.log
+LOG_DIR=/data/logs/cd-platform  # Daily-rotated app.log / access.log / error.log
 LOG_RETENTION_DAYS=90       # Number of daily files to keep
 LOG_TO_STDOUT=true          # Keep console output alongside log files
 NOTIFY_DEFAULT_LANG=en      # Default notification language for empty or placeholder-only templates (en | zh)
