@@ -150,7 +150,7 @@ class Settings(BaseSettings):
     display_timezone: str = ""
 
     # ── 日志文件 ──
-    log_dir: str = "/data/logs"
+    log_dir: str = "/data/logs/cd-platform"
     log_retention_days: int = 90
     log_to_stdout: bool = True
 
